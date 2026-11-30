@@ -4,7 +4,7 @@ const tableColumns = [
   ['kind','记录类型'], ['name','游戏名称'], ['platform','平台'], ['region','区域'],
   ['status','收藏状态'], ['number','卡带编号'], ['price','入手价'], ['date','入手日期'],
   ['channel','购入渠道'], ['condition','盒卡状态'], ['quality','成色'], ['location','收纳位置'],
-  ['series','系列'], ['progress','游玩进度'], ['barcode','条码'], ['note','备注'],
+  ['series','系列'], ['genre','游戏分类'], ['progress','游玩进度'], ['barcode','条码'], ['note','备注'],
   ['salePrice','售出价'], ['saleShipping','售出运费'], ['saleDate','售出日期'], ['target','目标价'], ['reference','参考价'],
   ['person','借还对象'], ['start','借用日期'], ['due','应还日期'], ['returned','归还日期'], ['rent','租金'], ['shipping','运费']
 ];
@@ -14,6 +14,7 @@ const csvAliases = {
   '购入日期':'date','购买日期':'date','日期':'date','date':'date',
   '版本':'region','版本地区':'region','地区':'region','region':'region',
   '机型':'platform','主机':'platform','platform':'platform',
+  '分类':'genre','游戏类型':'genre','genre':'genre',
   '出手价':'salePrice','出手日期':'saleDate','位置':'location','状态':'state','购买渠道':'channel','barcode':'barcode','备注信息':'note'
 };
 const csvStatus = {owned:'在库',sold:'已售',wished:'已移到心愿单',archived:'已归档'};
@@ -114,7 +115,7 @@ function csvCard(values) {
   const text = (key,limit) => (values[key] || '').slice(0,limit);
   return {name,platform,region,price,date,status,salePrice,saleShipping,saleDate,progress,
     channel:text('channel',120),condition:condition.slice(0,40),quality:text('quality',40),location:text('location',80),
-    series:text('series',60),barcode:text('barcode',101).replace(/^'(?=\d+$)/,''),note:text('note',1000),cover:'',photos:[]};
+    series:text('series',60),genre:gameGenres.includes(values.genre)?values.genre:'',barcode:text('barcode',101).replace(/^'(?=\d+$)/,''),note:text('note',1000),cover:'',photos:[]};
 }
 function parseCollectionCsv(text) {
   const rows = csvRows(text);
