@@ -1,0 +1,716 @@
+const assert = require('node:assert/strict');
+const {mkdir,readFile} = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.jpg':'image/jpeg'};
+const testPhoto = '/photos/01234567-89ab-4cde-8012-3456789abcde.jpg';
+let webAssetPaths;
+const server = http.createServer(async (request, response) => {
+  const file = request.url === '/' ? '/index.html'
+    : request.url === testPhoto ? '/sample1.jpg' : request.url;
+  try {
+    // Android only serves explicitly allowed assets to the WebView.
+    if (request.url !== testPhoto && !webAssetPaths.test(file.slice(1))) {
+      response.writeHead(404, {'content-type':'text/plain','x-content-type-options':'nosniff'});
+      response.end();
+      return;
+    }
+    const data = await readFile(path.join(__dirname,'app/assets',file));
+    response.writeHead(200, {'content-type':mime[path.extname(file)],'x-content-type-options':'nosniff'});
+    response.end(data);
+  } catch { response.writeHead(404); response.end(); }
+});
+(async () => {
+  const activity = await readFile(path.join(__dirname,'app/java/cn/kadai/box/MainActivity.java'),'utf8');
+  const javaAllowList = activity.match(/asset\.matches\(("(?:[^"\\]|\\.)*")\)/)?.[1];
+  assert.ok(javaAllowList,'WebView asset access rules must be included in the browser test');
+  webAssetPaths = new RegExp('^(?:' + JSON.parse(javaAllowList) + ')$');
+  await mkdir(path.join(__dirname,'build'),{recursive:true});
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
+  try {
+    const page = await browser.newPage({viewport:{width:414,height:876},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on('pageerror',error => errors.push(error.message));
+    const action = (name,selector='') => page.locator('button[data-action="' + name + '"]' + selector).first().click();
+    const modal = (name) => page.locator('[data-modal-field="' + name + '"]');
+    const field = (name) => page.locator('[data-field="' + name + '"]');
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('kadaihe')));
+    const tab = (name) => action('tab','[data-page="' + name + '"]');
+    const pickGroup = (name,option) => action(name,'[data-value="' + option + '"]');
+    const assertFinance = async (total,average,breakdown) => {
+      assert.equal(await page.locator('.stat-total strong').innerText(),total);
+      assert.equal(await page.locator('.stat-total small').innerText(),'（单张均价：' + average + '）');
+      assert.equal(await page.locator('.purchase-summary h2').innerText(),'购买总结');
+      assert.deepEqual(await page.locator('.purchase-summary .info-row > span').allTextContents(),
+        ['购买价格','借入价','借出回血','已售回血']);
+      assert.deepEqual(await page.locator('.purchase-summary .info-row strong').allTextContents(),breakdown);
+    };
+    await page.goto('http://127.0.0.1:' + server.address().port);
+    assert.deepEqual(errors,[],'WebView startup failed');
+    assert.match(await page.locator('.empty').innerText(),/收藏库还是空的/);
+    assert.deepEqual(await page.locator('.tabbar button span').allTextContents(),['收藏库','统计','心愿单','流转收藏库']);
+    await action('demo');
+    assert.equal(await page.locator('.cover-tile').count(),4);
+    const coverRows = await page.locator('.cover-tile').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    assert.equal(coverRows[0],coverRows[1]);
+    assert.equal(coverRows[1],coverRows[2]);
+    assert.ok(coverRows[3] > coverRows[2]);
+    assert.match(await page.locator('.metrics').innerText(),/¥820\.50/);
+    assert.equal(await page.locator('.cover-tile').first().evaluate(tile => getComputedStyle(tile).backgroundColor),'rgb(255, 255, 255)');
+    assert.equal(await page.locator('.cover-top .art').first().evaluate(art => getComputedStyle(art).backgroundColor),'rgb(255, 255, 255)');
+    assert.equal(await page.locator('.platform-tag').count(),1);
+    await page.screenshot({path:'build/ui-library.png'});
+    await action('filter');
+    for (const [key,value] of Object.entries({platform:'ns2',region:'国',condition:'裸卡',location:'客厅 A 盒',progress:'playing'})) {
+      await modal(key).selectOption(value);
+    }
+    await action('apply-filter');
+    assert.equal(await page.locator('.cover-tile').count(),1);
+    assert.match(await page.locator('.cover-tile').innerText(),/山海旅人/);
+    await action('filter');
+    await action('clear-filter');
+    assert.equal(await page.locator('.cover-tile').count(),4);
+    await action('detail','[data-id="sample-item-1"]');
+    assert.match(await page.locator('.hero').innerText(),/雾岛物语/);
+    await page.screenshot({path:'build/ui-detail.png'});
+    await action('back');
+    await tab('stats');
+    assert.match(await page.locator('.stats-content').innerText(),/每月购入/);
+    assert.doesNotMatch(await page.locator('.stats-content').innerText(),/每年购入/);
+    const monthLabels = await page.locator('.monthly-chart > div').evaluateAll(nodes => nodes.map(node => node.dataset.month));
+    assert.deepEqual(monthLabels,[...monthLabels].sort());
+    const recent = monthLabels.slice(-12).map(label => {
+      const [year, month] = label.split('-').map(Number);
+      return year * 12 + month;
+    });
+    assert.equal(recent.length,12);
+    assert.ok(recent.every((month,index) => month === recent[0] + index));
+    const monthCounts = await page.locator('.monthly-chart .column').allTextContents();
+    assert.equal(monthCounts.reduce((sum, count) => sum + Number(count),0),4);
+    assert.ok(monthCounts.includes('0'));
+    await assertFinance('¥820.50','200元',['¥800','¥35.50','¥15','¥0']);
+    assert.match(await page.locator('.series-row').first().innerText(),/NS 1 · NS2 1/);
+    await page.screenshot({path:'build/ui-stats.png'});
+    await tab('flow');
+    assert.match(await page.locator('.loan-card').first().innerText(),/逾期 3 天/);
+    assert.match(await page.locator('.loan-card').first().innerText(),/租金 ¥15/);
+    assert.equal(await page.locator('.wish-card').count(),0);
+    assert.deepEqual(await page.locator('.segments button').allTextContents(),['借入','借出','已售']);
+    await page.screenshot({path:'build/ui-flow.png'});
+    await pickGroup('flow-mode','in');
+    assert.match(await page.locator('.loan-card').innerText(),/月光咖啡馆.*借自 小林.*租金 ¥35\.50/s);
+    await tab('wishes');
+    assert.match(await page.locator('.wish-prices').innerText(),/¥30/);
+    await page.screenshot({path:'build/ui-wishes.png'});
+    await action('demo-off');
+    await action('add');
+    await action('scan');
+    await modal('code').fill('1234567890123');
+    await action('save-barcode');
+    await field('name').fill('旷野');
+    await action('select-title');
+    await pickGroup('set-region','日');
+    await field('priceText').fill('299.90');
+    await field('location').fill('客厅 A 盒');
+    await page.screenshot({path:'build/ui-entry.png'});
+    await action('save-item');
+    const first = (await stored()).items[0];
+    assert.equal(first.name,'塞尔达传说 旷野之息');
+    assert.equal(first.price,29990);
+    assert.equal(first.barcode,'1234567890123');
+    await action('progress');
+    await modal('progress').fill('65');
+    await action('save-progress');
+    assert.equal((await stored()).items[0].progress,65);
+    await action('loan');
+    await modal('person').fill('阿哲');
+    await modal('rent').fill('20.25');
+    await modal('shipping').fill('5.25');
+    await action('save-loan');
+    assert.equal((await stored()).loans.length,1);
+    assert.equal((await stored()).loans[0].rent,2025);
+    assert.equal((await stored()).loans[0].shipping,525);
+    await action('back');
+    await tab('flow');
+    assert.match(await page.locator('.loan-card').first().innerText(),/剩余 7 天/);
+    const outgoingDue = await page.evaluate(() => {
+      const date = new Date();
+      date.setDate(date.getDate() + 9);
+      return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+    });
+    await action('edit-loan');
+    await modal('due').fill(outgoingDue);
+    await modal('person').fill('小周');
+    assert.equal(await modal('shipping').inputValue(),'5.25');
+    await modal('shipping').fill('6.25');
+    await action('save-loan');
+    assert.equal((await stored()).loans[0].due,outgoingDue);
+    assert.equal((await stored()).loans[0].shipping,625);
+    assert.match(await page.locator('.loan-card').first().innerText(),/小周.*剩余 9 天/s);
+    await action('toggle-reminder');
+    assert.equal((await stored()).reminders,true);
+    await action('return');
+    await action('save-return');
+    assert.match((await stored()).loans[0].returned,/^\d{4}-\d\d-\d\d$/);
+    await action('history');
+    assert.match(await page.locator('.sheet').innerText(),/塞尔达传说 旷野之息.*租金 ¥20\.25/s);
+    await action('close-modal');
+    await tab('stats');
+    await assertFinance('¥285.90','299.90元',['¥299.90','¥0','¥14','¥0']);
+    await tab('flow');
+    await pickGroup('flow-mode','in');
+    await action('borrow');
+    await modal('game').fill('卡丁车');
+    await action('select-modal-title','[data-platform="ns2"]');
+    assert.equal(await modal('game').inputValue(),'马里奥赛车 世界');
+    assert.equal(await modal('platform').inputValue(),'ns2');
+    await modal('person').fill('小周');
+    await modal('rent').fill('37.555');
+    await action('save-loan');
+    assert.match(await page.locator('#toast').innerText(),/请输入正确的租金/);
+    assert.equal((await stored()).loans.length,1);
+    await modal('rent').fill('37.55');
+    await modal('shipping').fill('8.455');
+    await action('save-loan');
+    assert.match(await page.locator('#toast').innerText(),/请输入正确的运费/);
+    await modal('shipping').fill('8.45');
+    await action('save-loan');
+    assert.match(await page.locator('.loan-card').innerText(),/借自 小周 · Switch 2.*租金 ¥37\.55/s);
+    const incoming = (await stored()).loans.find(loan => loan.direction === 'in');
+    assert.equal(incoming.itemId,undefined);
+    assert.equal(incoming.rent,3755);
+    assert.equal(incoming.shipping,845);
+    assert.equal((await stored()).items.length,1);
+    await action('loan-contacts');
+    await page.locator('.sheet [data-action="person-loans"]').click();
+    assert.match(await page.locator('.sheet').innerText(),/小周的借还记录.*借入 · 1.*马里奥赛车 世界.*借出 · 1.*塞尔达传说/s);
+    await action('close-modal');
+    await action('close-modal');
+    await tab('stats');
+    await assertFinance('¥331.90','299.90元',['¥299.90','¥46','¥14','¥0']);
+    await tab('flow');
+    await action('edit-rent');
+    assert.equal(await modal('rent').inputValue(),'37.55');
+    await modal('rent').fill('30.50');
+    await action('save-rent');
+    assert.match(await page.locator('.loan-card').innerText(),/租金 ¥30\.50/);
+    const edits = await page.evaluate(() => {
+      function day(offset) {
+        const date = new Date();
+        date.setDate(date.getDate() + offset);
+        return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+      }
+      return {start:day(-3),due:day(8),returned:day(-1)};
+    });
+    await action('edit-borrow');
+    await modal('start').fill(edits.start);
+    await modal('due').fill(edits.due);
+    await modal('person').fill('小王');
+    assert.equal(await modal('shipping').inputValue(),'8.45');
+    await modal('shipping').fill('10');
+    await action('save-loan');
+    const edited = (await stored()).loans.find(loan => loan.id === incoming.id);
+    assert.equal((await stored()).loans.length,2);
+    assert.equal(edited.person,'小王');
+    assert.equal(edited.start,edits.start);
+    assert.equal(edited.due,edits.due);
+    assert.match(await page.locator('.loan-card').innerText(),new RegExp('应还 ' + edits.due));
+    await action('return');
+    await action('save-return');
+    await action('history');
+    assert.match(await page.locator('.sheet').innerText(),/已归还对方.*租金 ¥30\.50/s);
+    assert.doesNotMatch(await page.locator('.sheet').innerText(),/塞尔达/);
+    await action('edit-borrow');
+    await modal('returned').fill(edits.returned);
+    await action('save-loan');
+    assert.equal((await stored()).loans.find(loan => loan.id === incoming.id).returned,edits.returned);
+    assert.match(await page.locator('.sheet').innerText(),/借入归还历史/);
+    await action('edit-rent');
+    await modal('rent').fill('45.55');
+    await action('save-rent');
+    assert.match(await page.locator('.sheet').innerText(),/借入归还历史.*租金 ¥45\.55/s);
+    await action('close-modal');
+    await tab('stats');
+    await assertFinance('¥341.45','299.90元',['¥299.90','¥55.55','¥14','¥0']);
+    await tab('wishes');
+    await action('add-wish');
+    await modal('target').fill('180');
+    await modal('name').fill('双人');
+    await action('select-modal-title','[data-name="双人成行"]');
+    assert.equal(await modal('name').inputValue(),'双人成行');
+    assert.equal(await modal('target').inputValue(),'180');
+    await modal('reference').fill('220');
+    await action('save-wish');
+    assert.match(await page.locator('.wish-prices').innerText(),/¥40/);
+    await action('edit-wish');
+    await modal('reference').fill('170');
+    await action('save-wish');
+    assert.match(await page.locator('.wish-prices').innerText(),/已达目标/);
+    await action('buy-wish');
+    assert.equal(await field('name').inputValue(),'双人成行');
+    assert.equal(await field('priceText').inputValue(),'170');
+    await action('back');
+    assert.equal((await stored()).wishes.length,1);
+    await action('buy-wish');
+    await field('priceText').fill('165');
+    await action('save-item');
+    assert.equal((await stored()).wishes.length,0);
+    assert.equal((await stored()).items.find(item => item.name === '双人成行').price,16500);
+    await action('move-to-wish');
+    assert.equal(await modal('target').inputValue(),'165');
+    await action('save-wish');
+    assert.equal((await stored()).items.find(item => item.name === '双人成行').status,'wished');
+    assert.equal((await stored()).wishes[0].name,'双人成行');
+    await tab('library');
+    await action('add');
+    await action('scan');
+    await modal('code').fill('1234567890123');
+    await action('save-barcode');
+    assert.equal(await field('name').inputValue(),'塞尔达传说 旷野之息');
+    assert.equal(await field('priceText').inputValue(),'');
+    await action('back');
+    await action('filter');
+    await modal('region').selectOption('港');
+    await action('apply-filter');
+    assert.match(await page.locator('.empty').innerText(),/没找到卡带/);
+    await action('filter');
+    await modal('region').selectOption('日');
+    await action('apply-filter');
+    await action('detail');
+    await action('sell');
+    await modal('priceText').fill('250');
+    await action('save-sell');
+    assert.equal((await stored()).items[0].status,'sold');
+    await action('back');
+    await tab('stats');
+    await assertFinance('¥256.45','—',['¥464.90','¥55.55','¥14','¥250']);
+    const saleMonthCounts = await page.locator('.monthly-chart .column').allTextContents();
+    assert.equal(saleMonthCounts.reduce((sum,count) => sum + Number(count),0),2);
+    await tab('flow');
+    await pickGroup('flow-mode','sold');
+    await action('detail');
+    await action('sell');
+    assert.equal(await modal('saleFeeRate').inputValue(),'');
+    await modal('priceText').fill('100');
+    await modal('saleShipping').fill('5');
+    await modal('saleFeeRate').fill('100.01');
+    await action('save-sell');
+    assert.match(await page.locator('#toast').innerText(),/平台服务费率须为/);
+    await modal('saleFeeRate').fill('0.6%');
+    assert.equal(await page.locator('#sale-fee-preview').innerText(),'¥0.60');
+    await action('save-sell');
+    assert.equal((await stored()).items[0].saleFeeRate,60);
+    const sale = page.locator('.detail-content .panel').filter({has:page.getByRole('heading',{name:'售出记录'})});
+    assert.match(await sale.innerText(),/平台服务费\s*¥0\.60（0\.6%）\s*实际到手\s*¥94\.40\s*本次盈亏\s*亏 205\.50 元/);
+    const roundTrip = await page.evaluate(() => {
+      const csv = makeCollectionCsv(state);
+      const restored = parseCollectionCsv(csv).cards.find(card => card.status === 'sold');
+      return {csv,rate:restored.saleFeeRate,net:saleProceeds(restored),
+        rounded:saleServiceFee({salePrice:84,saleFeeRate:parseSaleFeeRate('０．６％')})};
+    });
+    assert.match(roundTrip.csv,/"平台服务费率（%）","平台服务费（元）"/);
+    assert.match(roundTrip.csv,/"0.6","0.6",""\r\n/);
+    assert.equal(roundTrip.rate,60);
+    assert.equal(roundTrip.net,9440);
+    assert.equal(roundTrip.rounded,1);
+    await action('back');
+    assert.equal(await page.locator('.sale-balance').innerText(),'亏 205.50 元');
+    await tab('stats');
+    await assertFinance('¥412.05','—',['¥464.90','¥55.55','¥14','¥94.40']);
+    await tab('flow');
+    await action('detail');
+    await action('unsell');
+    assert.equal((await stored()).items[0].status,'sold');
+    await action('confirm-unsell');
+    assert.equal((await stored()).items[0].status,'owned');
+    assert.equal((await stored()).items[0].saleFeeRate,null);
+    await page.reload();
+    assert.equal(await page.locator('.segments button[aria-pressed="true"]').innerText(),'已售');
+    await tab('library');
+    assert.equal(await page.locator('.cover-tile').count(),1);
+    assert.match(await page.locator('.metrics').innerText(),/总投入\s*¥506\.45\s*均价\s*¥299\.90/);
+    await action('add');
+    await pickGroup('set-platform','ns2');
+    await field('name').fill('旷野');
+    await page.locator('[data-action=select-title][data-platform=ns2]').click();
+    await field('priceText').fill('400');
+    await action('save-item');
+    await action('back');
+    await action('add');
+    await pickGroup('set-platform','ns2');
+    await field('name').fill('旷野');
+    await page.locator('[data-action=select-title][data-platform=ns2]').click();
+    await action('save-item');
+    assert.match(await page.locator('.sheet').innerText(),/已录入同款卡带/);
+    assert.equal((await stored()).items.length,3);
+    await action('save-duplicate');
+    assert.equal((await stored()).items.length,4);
+    const lastCard = (await stored()).items.at(-1);
+    await action('delete-item');
+    await action('confirm-delete-item');
+    assert.ok(!(await stored()).items.some(item => item.id === lastCard.id));
+    await page.locator('#undo-removal button').click();
+    assert.ok((await stored()).items.some(item => item.id === lastCard.id));
+    assert.equal(await page.locator('#undo-removal').isVisible(),false);
+    await tab('stats');
+    assert.match(await page.locator('.series-row').first().innerText(),/NS 1 · NS2 1/);
+    await assertFinance('¥906.45','349.95元',['¥864.90','¥55.55','¥14','¥0']);
+    const currentMonth = new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2,'0');
+    assert.equal(await page.locator('[data-month="' + currentMonth + '"] .column').innerText(),'4');
+    assert.deepEqual(errors,[]);
+
+    const legacy = await browser.newPage({viewport:{width:360,height:780},isMobile:true,hasTouch:true});
+    legacy.setDefaultTimeout(6000);
+    legacy.on('pageerror',error => errors.push(error.message));
+    const cover = '01234567-89ab-4cde-8012-3456789abcde.jpg';
+    await legacy.addInitScript(picture => {
+      const previousVersion = {
+        version:1,nextNumber:2,reminders:false,targets:{},
+        items:[{id:'old-item',number:1,name:'旷野之息旧版收藏',region:'港',location:'A 盒',price:19900,cover:'',
+          condition:'盒卡齐全',quality:'',date:'2025-12-20',channel:'',barcode:'',series:'塞尔达传说',
+          note:'旧版备注',photos:[],status:'owned',progress:25}],
+        loans:[{id:'old-loan',itemId:'old-item',game:'旷野之息旧版收藏',person:'小林',start:'2026-09-20',
+          due:'2026-09-28',returned:''},
+          {id:'old-borrow',direction:'in',game:'借来的卡带',platform:'ns2',person:'小周',start:'2026-09-21',
+            due:'2026-09-29',returned:'2026-09-28'}],
+        wishes:[{id:'old-wish',name:'探险卡带',region:'日',target:19000,reference:20000,cover:''}]
+      };
+      window.Kadai = {
+        load() { return localStorage.getItem('kadaihe') || JSON.stringify(previousVersion); },
+        save(data) { localStorage.setItem('kadaihe',data); return true; },
+        exportCsv(data) { window.exportedCsv = data; },
+        importCsv() { window.csvPickerOpened = true; },
+        backup(exporting) { window.backupPickerOpened = exporting; },
+        photo(slot,item) { setTimeout(() => window.nativeEvent('photo',JSON.stringify({slot,item,name:picture})),25); }
+      };
+    },cover);
+    const legacyAction = (name,selector='') => legacy.locator('button[data-action="' + name + '"]' + selector).first().click();
+    const legacyField = name => legacy.locator('[data-modal-field="' + name + '"]');
+    const legacyTab = name => legacyAction('tab','[data-page="' + name + '"]');
+    const legacyStored = () => legacy.evaluate(() => JSON.parse(localStorage.getItem('kadaihe')));
+    await legacy.goto('http://127.0.0.1:' + server.address().port);
+    assert.equal(await legacy.locator('.cover-tile').count(),1);
+    await legacyTab('flow');
+    assert.match(await legacy.locator('.loan-card').innerText(),/借给 小林 · Switch.*租金 未填写/s);
+    await legacyAction('edit-rent');
+    await legacyField('rent').fill('12.50');
+    await legacyAction('save-rent');
+    await legacyAction('edit-loan');
+    assert.equal(await legacyField('shipping').inputValue(),'');
+    await legacyField('shipping').fill('2');
+    await legacyAction('save-loan');
+    await legacyAction('flow-mode','[data-value="in"]');
+    await legacyAction('history');
+    assert.match(await legacy.locator('.sheet').innerText(),/租金 未填写/);
+    await legacyAction('edit-borrow');
+    await legacyField('game').fill('旧版收藏');
+    await legacyAction('select-modal-title','[data-name="旷野之息旧版收藏"]');
+    assert.equal(await legacyField('game').inputValue(),'旷野之息旧版收藏');
+    assert.equal(await legacyField('returned').inputValue(),'2026-09-28');
+    await legacyAction('borrow-cover');
+    await legacyAction('pick-photo');
+    await legacy.locator('.cover-preview').waitFor();
+    await legacyAction('save-loan');
+    assert.equal(await legacy.locator('.loan-art img').getAttribute('src'),'/photos/' + cover);
+    assert.equal((await legacyStored()).loans.find(loan => loan.id === 'old-borrow').cover,cover);
+    await legacyAction('edit-borrow');
+    await legacyAction('borrow-cover');
+    await legacyAction('clear-borrow-cover');
+    await legacyAction('confirm-clear-borrow-cover');
+    assert.equal(await legacy.locator('.cover-preview').count(),0);
+    await legacyAction('close-modal');
+    assert.equal((await legacyStored()).loans.find(loan => loan.id === 'old-borrow').cover,cover);
+    await legacyAction('edit-rent');
+    await legacyField('rent').fill('11.50');
+    await legacyAction('save-rent');
+    await legacyAction('close-modal');
+    await legacyTab('stats');
+    assert.match(await legacy.locator('.stat-total').innerText(),/¥200\s*（单张均价：199元）/);
+    assert.equal(await legacy.locator('[data-month="2025-12"] .column').innerText(),'1');
+    await legacyTab('wishes');
+    await legacyAction('edit-wish');
+    await legacyField('platform').selectOption('ns2');
+    await legacyField('target').fill('188');
+    await legacyAction('wish-cover');
+    await legacyAction('close-modal');
+    assert.equal(await legacyField('target').inputValue(),'188');
+    await legacyAction('wish-cover');
+    await legacyAction('pick-photo');
+    await legacy.locator('.cover-preview').waitFor();
+    assert.equal(await legacyField('platform').inputValue(),'ns2');
+    await legacyAction('save-wish');
+    assert.equal((await legacyStored()).wishes[0].cover,cover);
+    await legacyAction('buy-wish');
+    await legacy.locator('.selected-result img').waitFor();
+    assert.equal(await legacy.locator('.selected-result img').getAttribute('src'),'/photos/' + cover);
+    await legacyAction('save-item');
+    const purchased = (await legacyStored()).items[1];
+    assert.equal(purchased.cover,cover);
+    assert.equal(purchased.platform,'ns2');
+    assert.equal(purchased.price,20000);
+    await legacyAction('move-to-wish');
+    await legacyAction('save-wish');
+    assert.equal((await legacyStored()).wishes[0].sourceItemId,purchased.id);
+    await legacyAction('buy-wish');
+    await legacyAction('save-item');
+    const rebuilt = await legacyStored();
+    assert.equal(rebuilt.items.length,2);
+    assert.equal(rebuilt.items[1].id,purchased.id);
+    assert.equal(rebuilt.items[1].cover,cover);
+    assert.equal(rebuilt.items[0].note,'旧版备注');
+    assert.equal(rebuilt.loans[0].id,'old-loan');
+    assert.deepEqual(rebuilt.items[1].pastPurchases.map(event => event.price),[20000]);
+    await legacyAction('back');
+    await legacyAction('settings');
+    await legacyAction('export');
+    assert.match(await legacy.locator('.sheet').innerText(),/ZIP.*CSV/s);
+    await legacyAction('export-csv');
+    const csv = await legacy.evaluate(() => window.exportedCsv);
+    assert.equal(csv.charCodeAt(0),0xfeff);
+    assert.match(csv,/"历史购入".*"探险卡带"/);
+    assert.match(csv,/"借入".*"11.5"/);
+    assert.match(csv,/"运费"/);
+    assert.match(csv,/"借出".*"12.5","2"/);
+    await legacyAction('settings');
+    await legacyAction('import-csv');
+    assert.equal(await legacy.evaluate(() => window.csvPickerOpened),true);
+    const incomingCsv = '\ufeff游戏名,平台,区域,入手价,入手日期,备注\r\n' +
+      '旷野之息旧版收藏,Switch,港版,199,2025/12/20,同款\r\n' +
+      '"新游戏,实体版",Switch 2,日版,"1,000.50",2026/1/8,"第一行\n""第二行"""\r\n' +
+      '=1+1,Switch,美版,20,,\r\n' +
+      '日期有误,Switch,港版,20,2026/02/30,\r\n';
+    await legacy.evaluate(text => window.nativeEvent('csv-import',text),incomingCsv);
+    assert.match(await legacy.locator('.sheet').innerText(),/可新增卡带\s*2 张.*同款卡带\s*1 张.*格式有误\s*1 行/s);
+    await legacyAction('merge-csv');
+    const withCsv = await legacyStored();
+    assert.equal(withCsv.items.length,4);
+    const csvCard = withCsv.items.find(item => item.name === '新游戏,实体版');
+    assert.equal(csvCard.price,100050);
+    assert.equal(csvCard.date,'2026-01-08');
+    assert.equal(csvCard.note,'第一行\n"第二行"');
+    await legacyAction('settings');
+    await legacyAction('export');
+    await legacyAction('export-csv');
+    assert.match(await legacy.evaluate(() => window.exportedCsv),/"'=1\+1"/);
+    await legacyAction('settings');
+    await legacyAction('import');
+    assert.equal(await legacy.evaluate(() => window.backupPickerOpened),false);
+    const incomingBackup = {version:1,items:[
+      {...withCsv.items[0],name:'备份中的旧副本'},
+      {...csvCard,id:'backup-add',name:'从备份恢复的游戏'}
+    ],wishes:[{id:'backup-wish',name:'从备份恢复的心愿'}],loans:[
+      {id:'backup-borrow',direction:'in',game:'借来试玩',person:'小李',start:'2026-11-13',due:'2026-11-20',returned:''}
+    ]};
+    await legacy.evaluate(data => window.nativeEvent('import',JSON.stringify(data)),incomingBackup);
+    assert.match(await legacy.locator('.sheet').innerText(),/将新增卡带记录\s*1 条.*将新增心愿记录\s*1 条.*将新增借还记录\s*1 条.*备份中的旧副本/s);
+    await legacyAction('merge-backup');
+    const restored = await legacyStored();
+    assert.equal(restored.items.length,5);
+    assert.equal(restored.items[0].name,'旷野之息旧版收藏');
+    assert.equal(restored.wishes[0].id,'backup-wish');
+    assert.equal(restored.loans.at(-1).id,'backup-borrow');
+    assert.deepEqual(errors,[]);
+    const prefsPage = await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+    prefsPage.setDefaultTimeout(6000);
+    prefsPage.on('pageerror',error => errors.push(error.message));
+    await prefsPage.addInitScript(() => {
+      if (localStorage.getItem('kadaihe')) return;
+      const items = [
+        {id:'expensive',name:'山间列车',price:30000,date:'2026-11-18',status:'owned'},
+        {id:'cheap',name:'星野邮局',price:10000,date:'2026-11-10',status:'owned'},
+        {id:'no-price',name:'雾岛物语',price:null,date:'2026-10-10',status:'owned'}
+      ];
+      const wishes = [
+        {id:'wish-1',name:'山海旅人',target:30000},
+        {id:'wish-2',name:'月光咖啡馆',target:20000},
+        {id:'wish-3',name:'雾岛物语',target:null}
+      ];
+      const loan = {start:'2026-11-15',due:'2026-11-23',person:'小林',returned:''};
+      const loans = [
+        {...loan,id:'outgoing',direction:'out',itemId:'expensive',game:'山间列车',rent:500,shipping:750},
+        {...loan,id:'incoming',direction:'in',game:'双人成行',rent:1000,shipping:350},
+        {...loan,id:'history',direction:'out',itemId:'cheap',game:'星野邮局',returned:'2026-11-18'}
+      ];
+      const accessories = [
+        {id:'controller',name:'A 手柄',category:'controller',price:20000,date:'2026-11-20',quantity:1,remaining:1},
+        {id:'card',name:'B 存储卡',category:'storage',price:8000,date:'2026-11-10',quantity:1,remaining:1},
+        {id:'case',name:'C 保护壳',category:'protection',price:null,date:'2026-11-15',quantity:1,remaining:1},
+        {id:'console',name:'D 主机',category:'console',price:200000,date:'',quantity:1,remaining:1}
+      ];
+      localStorage.setItem('kadaihe',JSON.stringify({version:1,items,wishes,loans,accessories}));
+    });
+    const prefAction = (name, selector='') => prefsPage.locator('button[data-action="' + name + '"]' + selector).first().click();
+    const prefTab = name => prefAction('tab','[data-page="' + name + '"]');
+    const prefChoice = (name,value) => prefAction(name,'[data-value="' + value + '"]');
+    const prefState = () => prefsPage.evaluate(() => JSON.parse(localStorage.getItem('kadaihe')));
+    await prefsPage.goto('http://127.0.0.1:' + server.address().port);
+    assert.equal(await prefsPage.locator('h1').innerText(),'卡带柜');
+    assert.deepEqual(await prefsPage.locator('.library-sections button').allTextContents(),['卡带柜','主机和配件仓']);
+    await prefAction('sort');
+    await prefChoice('apply-sort','ascending');
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['星野邮局','山间列车','雾岛物语']);
+    await prefsPage.reload();
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['星野邮局','山间列车','雾岛物语']);
+    await prefAction('sort');
+    await prefChoice('apply-sort','descending');
+    await prefsPage.reload();
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['山间列车','星野邮局','雾岛物语']);
+    await prefChoice('library-section','accessories');
+    assert.equal(await prefsPage.locator('h1').innerText(),'主机和配件仓');
+    const accessoryNames = () => prefsPage.locator('.accessory-copy > strong').allTextContents();
+    assert.deepEqual(await accessoryNames(),['A 手柄','C 保护壳','B 存储卡','D 主机']);
+    for (const [order,names] of [
+      ['old',['B 存储卡','C 保护壳','A 手柄','D 主机']],
+      ['name',['A 手柄','B 存储卡','C 保护壳','D 主机']],
+      ['descending',['D 主机','A 手柄','B 存储卡','C 保护壳']],
+      ['ascending',['B 存储卡','A 手柄','D 主机','C 保护壳']]
+    ]) {
+      await prefAction('accessory-sort');
+      await prefChoice('apply-accessory-sort',order);
+      assert.deepEqual(await accessoryNames(),names);
+    }
+    await prefsPage.reload();
+    assert.deepEqual(await accessoryNames(),['B 存储卡','A 手柄','D 主机','C 保护壳']);
+    await prefAction('accessory-sort');
+    assert.equal(await prefsPage.locator('[data-action="apply-accessory-sort"][aria-pressed="true"]').getAttribute('data-value'),'ascending');
+    await prefAction('close-modal','[aria-label="关闭"]');
+    await prefChoice('library-section','games');
+    assert.equal((await prefState()).preferences.collectionSort,'descending');
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['山间列车','星野邮局','雾岛物语']);
+    await prefTab('wishes');
+    await prefAction('wish-sort');
+    await prefChoice('apply-wish-sort','ascending');
+    assert.deepEqual(await prefsPage.locator('.wish-title strong').allTextContents(),['月光咖啡馆','山海旅人','雾岛物语']);
+    await prefsPage.reload();
+    await prefTab('wishes');
+    assert.deepEqual(await prefsPage.locator('.wish-title strong').allTextContents(),['月光咖啡馆','山海旅人','雾岛物语']);
+    await prefTab('flow');
+    for (const value of ['in','sold','out']) {
+      await prefChoice('flow-mode',value);
+      await prefsPage.reload();
+      assert.equal(await prefsPage.locator('.segments [aria-pressed="true"]').getAttribute('data-value'),value);
+    }
+    await prefTab('stats');
+    assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥416');
+    assert.deepEqual(await prefsPage.locator('.purchase-summary .info-row strong').allTextContents(),['¥400','¥13.50','¥-2.50','¥0']);
+    await prefTab('flow');
+    await prefAction('edit-loan');
+    await prefAction('delete-loan');
+    await prefAction('close-modal');
+    assert.equal((await prefState()).loans.length,3);
+    await prefAction('delete-loan');
+    await prefAction('confirm-delete-loan');
+    assert.ok(!(await prefState()).loans.some(loan => loan.id === 'outgoing'));
+    assert.ok((await prefState()).items.some(item => item.id === 'expensive'));
+    await prefAction('history');
+    await prefAction('edit-loan');
+    await prefAction('delete-loan');
+    await prefAction('confirm-delete-loan');
+    assert.match(await prefsPage.locator('.sheet').innerText(),/还没有归还记录/);
+    await prefAction('close-modal');
+    await prefChoice('flow-mode','in');
+    await prefAction('edit-borrow');
+    await prefAction('delete-loan');
+    assert.match(await prefsPage.locator('.sheet').innerText(),/删除借入记录/);
+    await prefAction('confirm-delete-loan');
+    assert.deepEqual((await prefState()).loans,[]);
+    await prefTab('stats');
+    assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥400');
+
+    const titlePage = await browser.newPage({viewport:{width:320,height:750},isMobile:true,hasTouch:true});
+    const longTitles = ['塞尔达传说 王国之泪 Nintendo Switch 2 Edition 收藏版',
+      '雾岛物语', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4), '山间列车'];
+    titlePage.on('pageerror',error => errors.push(error.message));
+    await titlePage.addInitScript(titles => {
+      const items = titles.map((name,index) => ({
+        id:'title-'+index,number:titles.length-index,name,cover:'sample'+(index+1),status:'owned',date:'2026-11-10'
+      }));
+      localStorage.setItem('kadaihe',JSON.stringify({version:1,items,loans:[],wishes:[]}));
+    }, longTitles);
+    await titlePage.goto('http://127.0.0.1:' + server.address().port);
+    for (const width of [320,360,414]) {
+      await titlePage.setViewportSize({width,height:840});
+      const cards = await titlePage.locator('.cover-tile').evaluateAll(nodes => nodes.map(node => {
+        const title = node.querySelector('.cover-title');
+        const rect = title.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const lines = [...range.getClientRects()];
+        const card = node.getBoundingClientRect();
+        return {top:card.top,bottom:card.bottom,name:title.textContent,lines:lines.length,
+          fullyVisible:lines.every(line => line.left >= rect.left && line.right <= rect.right &&
+            line.top >= rect.top && line.bottom <= rect.bottom)};
+      }));
+      assert.deepEqual(cards.map(card => card.name),longTitles);
+      assert.ok(cards.every(card => card.fullyVisible), 'Title overflow at viewport width ' + width);
+      assert.equal(cards[0].top,cards[1].top);
+      assert.equal(cards[1].top,cards[2].top);
+      assert.ok(cards[3].top > cards[2].top);
+      assert.equal(cards[0].bottom,cards[2].bottom);
+      assert.ok(cards[0].lines > 1 && cards[2].lines > 1);
+    }
+    await titlePage.screenshot({path:'build/ui-title-wrap.png'});
+
+    const statsPage = await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+    statsPage.setDefaultTimeout(6000);
+    statsPage.on('pageerror',error => errors.push(error.message));
+    await statsPage.addInitScript(() => localStorage.setItem('kadaihe',JSON.stringify({version:1,items:[
+      {id:'kart',name:'马力欧卡丁车8 豪华版',series:'马力欧卡丁车',platform:'ns1',status:'owned'},
+      {id:'kart-copy',name:'马里奥赛车8',platform:'ns1',status:'owned'},
+      {id:'unknown',name:'独立游戏',platform:'ns1',status:'owned'},
+      {id:'gain',name:'马力欧卡丁车 世界',platform:'ns2',status:'sold',price:6000,salePrice:10000,saleShipping:500,saleFeeRate:60},
+      {id:'loss',name:'另一张卡带',status:'sold',price:29990,salePrice:10000,saleShipping:500,saleFeeRate:60},
+      {id:'missing',name:'购入价缺失',status:'sold',salePrice:15000}
+    ],targets:{'马力欧卡丁车':4},wishes:[{id:'wish',name:'超级马力欧 奥德赛'}],
+    loans:[{id:'loan',game:'马力欧卡丁车 世界',direction:'in',person:'小林'}]})));
+    await statsPage.goto('http://127.0.0.1:' + server.address().port);
+    const statsAction = (name,selector='') => statsPage.locator('button[data-action="' + name + '"]' + selector).first().click();
+    await statsAction('search-toggle');
+    await statsPage.locator('#library-search').fill('卡丁车');
+    assert.match(await statsPage.locator('#library-items').innerText(),/马里奥赛车8 豪华版/);
+    await statsAction('tab','[data-page="stats"]');
+    assert.match(await statsPage.locator('.series-row').innerText(),/马里奥赛车.*NS 1 · NS2 0.*1 \/ 4/s);
+    await statsAction('series-detail','[data-value="马里奥赛车"]');
+    assert.deepEqual(await statsPage.locator('.stats-game-name').evaluateAll(nodes => nodes.map(node => node.firstChild.textContent).sort()),
+      ['马里奥赛车 8 豪华版','马里奥赛车 8 豪华版 DLC 同捆','马里奥赛车 世界'].sort());
+    assert.equal(await statsPage.locator('.series-owned.checked svg').count(),1);
+    assert.equal(await statsPage.locator('.series-owned.checked').evaluate(node => getComputedStyle(node).color),'rgb(40, 100, 64)');
+    assert.equal(await statsPage.locator('.stats-game-list li').filter({hasText:'马里奥赛车 世界'}).locator('.series-owned').textContent(),'未收藏');
+    await statsAction('series-target');
+    assert.equal(await statsPage.locator('[data-modal-field="target"]').inputValue(),'4');
+    await statsPage.locator('[data-modal-field="target"]').fill('5');
+    await statsAction('save-series');
+    assert.match(await statsPage.locator('.series-row').innerText(),/1 \/ 5/);
+    await statsAction('close-modal');
+    await statsAction('genre-detail','[data-value="竞速"]');
+    assert.equal(await statsPage.locator('.stats-game-link').count(),2);
+    await statsAction('close-modal');
+    await statsAction('genre-detail','[data-value="未分类"]');
+    await statsAction('detail','[data-id="unknown"]');
+    await statsAction('edit');
+    await statsPage.locator('[data-field="genre"]').selectOption('策略');
+    await statsAction('save-item');
+    assert.match(await statsPage.locator('.identifiers').innerText(),/游戏分类.*策略/s);
+    assert.equal(await statsPage.evaluate(() => parseCollectionCsv(makeCollectionCsv(state)).cards.find(card => card.name === '独立游戏').genre),'策略');
+    await statsAction('back');
+    assert.match(await statsPage.locator('.genre-distribution').innerText(),/策略\s*1 张/);
+    await statsAction('tab','[data-page="wishes"]');
+    assert.match(await statsPage.locator('.wish-card').innerText(),/超级马里奥 奥德赛/);
+    await statsAction('tab','[data-page="flow"]');
+    await statsAction('flow-mode','[data-value="in"]');
+    assert.match(await statsPage.locator('.loan-card').innerText(),/马里奥赛车 世界/);
+    await statsAction('flow-mode','[data-value="sold"]');
+    assert.deepEqual(await statsPage.locator('.sold-metrics span').allTextContents(),['赚取','亏损','合计']);
+    assert.deepEqual(await statsPage.locator('.sold-metrics strong').allTextContents(),['¥34.40','−¥205.50','−¥171.10']);
+    assert.deepEqual(await statsPage.locator('.sold-metrics strong').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color)),
+      ['rgb(169, 46, 35)','rgb(40, 100, 64)','rgb(40, 100, 64)']);
+    assert.match(await statsPage.locator('.sold-summary-note').textContent(),/1 条记录待补价格/);
+    assert.match(await statsPage.locator('.cover-tile').filter({hasText:'马里奥赛车 世界'}).locator('.sale-balance.gain').innerText(),/赚 34\.40 元/);
+
+    assert.deepEqual(errors,[]);
+    console.log('Passed existing app regressions, shipping and totals, loan deletion, CSV compatibility, wish sorting and reopen persistence.');
+  } finally { await browser.close(); server.close(); }
+})().catch(error => { console.error(error); server.close(); process.exitCode=1; });
