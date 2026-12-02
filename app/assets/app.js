@@ -11,7 +11,7 @@ let coverTimer = null;
 const regions = ['日', '港', '美', '国', '欧', '其他'];
 const regionColors = ['#d65041', '#d9a63e', '#678466', '#5d92ae', '#8b73a4', '#9a9285', '#c5bbb0'];
 const platforms = {ns1: 'Switch', ns2: 'Switch 2'};
-const conditions = ['未拆', '盒卡齐全', '裸卡'];
+const conditions = ['未拆', '盒卡齐全', '裸卡', '数字版'];
 const qualities = ['全新', '近新', '良好', '有使用痕迹', '有明显瑕疵'];
 const icons = {
   box: '<path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/>',
@@ -1058,7 +1058,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.7</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.8</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
