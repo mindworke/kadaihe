@@ -101,6 +101,7 @@ h2 { font-size: 17px; font-weight: 740; }
   text-orientation: upright;
   line-height: 1.1;
 }
+.cover-top .tag.condition.digital { color: #fff; background: #18365d; }
 .platform-tag { position: absolute; top: 6px; left: 6px; background: var(--tint); color: var(--accent-2); }
 .cover-title {
   width: 100%;

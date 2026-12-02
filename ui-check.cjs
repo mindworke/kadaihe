@@ -70,6 +70,8 @@ const server = http.createServer(async (request, response) => {
     await action('apply-filter');
     assert.equal(await page.locator('.cover-tile').count(),1);
     assert.match(await page.locator('.cover-tile').innerText(),/山海旅人/);
+    assert.equal(await page.locator('.cover-tile .condition').evaluate(tag => getComputedStyle(tag).backgroundColor),
+      'rgba(46, 41, 37, 0.93)');
     await action('filter');
     await action('clear-filter');
     assert.equal(await page.locator('.cover-tile').count(),4);
@@ -130,7 +132,13 @@ const server = http.createServer(async (request, response) => {
     await action('filter');
     await modal('condition').selectOption('数字版');
     await action('apply-filter');
-    assert.equal(await page.locator('.cover-tile .condition').innerText(),'数字版');
+    const digitalTag = page.locator('.cover-tile .condition');
+    assert.equal(await digitalTag.innerText(),'数字版');
+    const digitalColors = await digitalTag.evaluate(tag => {
+      const {backgroundColor,color} = getComputedStyle(tag);
+      return {backgroundColor,color};
+    });
+    assert.deepEqual(digitalColors,{backgroundColor:'rgb(24, 54, 93)',color:'rgb(255, 255, 255)'});
     await action('filter');
     await action('clear-filter');
     await action('detail');
