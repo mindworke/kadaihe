@@ -111,8 +111,8 @@ h2 { font-size: 17px; font-weight: 740; }
   overflow-wrap: anywhere;
 }
 .sale-balance { margin-top: auto; padding: 0 7px 8px; color: var(--muted); font-size: 13px; font-weight: 750; overflow-wrap: anywhere; }
-.sale-balance.gain { color: #2f6945; }
-.sale-balance.loss { color: var(--accent-2); }
+.sale-balance.gain, .stats-gain { color: #c83832 !important; }
+.sale-balance.loss, .stats-loss { color: #237447 !important; }
 .fab { position: absolute; right: 20px; bottom: 76px; width: 55px; height: 55px; display: grid; place-items: center; border-radius: 18px; color: white; background: var(--accent); box-shadow: 0 6px 15px #78322235; z-index: 2; }
 .tabbar { flex: none; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid var(--line); background: var(--paper); min-height: 62px; padding: 2px 10px; gap: 4px; }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; font-weight: 630; color: var(--muted); padding: 4px; border-radius: 12px; }
@@ -332,3 +332,17 @@ h2 { font-size: 17px; font-weight: 740; }
   font-size: 12px; min-height: 32px; overflow-wrap: anywhere; }
 .loan-person svg { flex: none; }
 .person-group h3 { margin: 10px 0 8px; font-size: 15px; }
+
+/* Collection statistics, series checklist and realized P/L */
+.series-checklist { display:grid; }
+.series-game-row, .genre-game-row { display:flex; align-items:center; text-align:start; gap:10px; min-height:50px; width:100%; border-bottom:1px solid var(--line); padding:8px 2px; }
+.series-game-title { flex:1; min-width:0; overflow-wrap:anywhere; display:grid; gap:3px; font-weight:600; }
+.series-game-title small { font-size:11px; color:var(--muted); font-weight:400; }
+.series-check { width:25px; height:25px; display:grid; place-items:center; color:var(--muted); flex:none; }
+.series-check.owned, .series-owned-label { color:#237447; }
+.series-owned-label, .series-game-row > .muted { white-space:nowrap; font-size:12px; }
+.sold-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px 0; }
+.sold-summary-grid > div { display:grid; gap:6px; text-align:center; padding:8px 2px; }
+.sold-summary-grid span { color:var(--muted); font-size:12px; }
+.sold-summary-grid strong { font-size:clamp(13px,4vw,20px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.sold-summary-note { font-size:11px; text-align:center; margin:6px 0 0; }
