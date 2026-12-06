@@ -898,6 +898,7 @@ function wishTile(wish) {
 }
 function wishScreen() {
   const wishes = [...state.wishes];
+  const targetTotal = wishes.reduce((sum,{target}) => sum + (Number.isInteger(target) && target >= 0 ? target : 0),0);
   switch (state.preferences.wishSort) {
     case 'new': wishes.reverse(); break;
     case 'ascending': wishes.sort((a,b) => (a.target ?? Infinity) - (b.target ?? Infinity)); break;
@@ -906,7 +907,9 @@ function wishScreen() {
   }
   const body = wishes.length ? wishes.map(wishTile).join('') :
     empty('heart','心愿单是空的','记录想入手的卡带和目标价。');
-  return header('心愿单') + '<main class="view"><div class="content flow-content"><div class="wish-toolbar">' +
+  return header('心愿单') + '<main class="view"><div class="content flow-content">' +
+    '<div class="panel wish-total"><span>预估总价</span><strong>' + price(targetTotal) + '</strong></div>' +
+    '<div class="wish-toolbar">' +
     button(icon('plus',18) + ' 添加心愿','add-wish','primary') +
     button(icon('sort',18) + ' 排序','wish-sort','secondary') + '</div>' + body + '</div></main>' + navigation();
 }
@@ -1059,7 +1062,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.9</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.10</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +

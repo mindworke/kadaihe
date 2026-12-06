@@ -261,6 +261,7 @@ const server = http.createServer(async (request, response) => {
     await tab('stats');
     await assertFinance('¥341.45','299.90元',['¥299.90','¥55.55','¥14','¥0']);
     await tab('wishes');
+    assert.equal(await page.locator('.wish-total strong').innerText(),'¥0');
     await action('add-wish');
     await modal('target').fill('180');
     await modal('name').fill('双人');
@@ -270,10 +271,13 @@ const server = http.createServer(async (request, response) => {
     await modal('reference').fill('220');
     await action('save-wish');
     assert.match(await page.locator('.wish-prices').innerText(),/¥40/);
+    assert.equal(await page.locator('.wish-total strong').innerText(),'¥180');
     await action('edit-wish');
+    await modal('target').fill('181.25');
     await modal('reference').fill('170');
     await action('save-wish');
     assert.match(await page.locator('.wish-prices').innerText(),/已达目标/);
+    assert.equal(await page.locator('.wish-total strong').innerText(),'¥181.25');
     await action('buy-wish');
     assert.equal(await field('name').inputValue(),'双人成行');
     assert.equal(await field('priceText').inputValue(),'170');
@@ -289,6 +293,7 @@ const server = http.createServer(async (request, response) => {
     await action('save-wish');
     assert.equal((await stored()).items.find(item => item.name === '双人成行').status,'wished');
     assert.equal((await stored()).wishes[0].name,'双人成行');
+    assert.equal(await page.locator('.wish-total strong').innerText(),'¥165');
     await tab('library');
     await action('add');
     await action('scan');
@@ -606,6 +611,7 @@ const server = http.createServer(async (request, response) => {
     assert.equal((await prefState()).preferences.collectionSort,'descending');
     assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['山间列车','星野邮局','雾岛物语']);
     await prefTab('wishes');
+    assert.equal(await prefsPage.locator('.wish-total strong').innerText(),'¥500');
     await prefAction('wish-sort');
     await prefChoice('apply-wish-sort','ascending');
     assert.deepEqual(await prefsPage.locator('.wish-title strong').allTextContents(),['月光咖啡馆','山海旅人','雾岛物语']);

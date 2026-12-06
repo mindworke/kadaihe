@@ -308,6 +308,9 @@ h2 { font-size: 17px; font-weight: 740; }
 .switch::before { content: ''; position: absolute; width: 17px; height: 17px; background: white; border-radius: 50%; left: 3px; top: 3px; }
 .switch.on { background: var(--accent); }
 .switch.on::before { left: 20px; }
+.wish-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wish-total span { font-size: 14px; font-weight: 660; color: var(--muted); white-space: nowrap; }
+.wish-total strong { font-size: 22px; color: var(--accent-2); font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
 .wish-toolbar { display: flex; gap: 8px; }
 .wish-toolbar .primary { flex: 1; }
 .wish-card { padding: 11px; }
