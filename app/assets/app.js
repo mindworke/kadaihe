@@ -278,6 +278,49 @@ function art(item, extra = '') {
       '<span class="art-mark">' + icon('cartridge', 28) + '</span><span class="art-name">' + e(item.name) + '</span>') +
     '</span>';
 }
+function fitStandingCover(cover) {
+  if (!cover.isConnected || !cover.naturalWidth) return;
+  const sample = document.createElement('canvas');
+  sample.width = 256;
+  sample.height = 96;
+  const context = sample.getContext('2d');
+  if (!context) return;
+  let pixels;
+  try {
+    context.drawImage(cover,0,0,sample.width,sample.height);
+    pixels = context.getImageData(0,0,sample.width,sample.height).data;
+  } catch (_) { return; }
+
+  const blankColumn = x => {
+    let colored = 0;
+    for (let y = 3; y < sample.height - 3; y++) {
+      const i = (y * sample.width + x) * 4;
+      const white = pixels[i] >= 245 && pixels[i + 1] >= 245 && pixels[i + 2] >= 245;
+      if (pixels[i + 3] > 16 && !white && ++colored > 2) return false;
+    }
+    return true;
+  };
+  let left = 0, right = sample.width;
+  while (left < right && blankColumn(left)) left++;
+  while (right > left && blankColumn(right - 1)) right--;
+  if (right - left < sample.width / 4) {
+    left = 0;
+    right = sample.width;
+  } else {
+    // Round into the artwork to remove the blended edge of a resampled white border.
+    left = left >= 2 ? left + 1 : 0;
+    right = right <= sample.width - 2 ? right - 1 : sample.width;
+  }
+
+  const slot = getComputedStyle(cover.parentElement);
+  const slotAspect = parseFloat(slot.width) / parseFloat(slot.height);
+  if (!Number.isFinite(slotAspect) || slotAspect <= 0) return;
+  const visibleWidth = (right - left) / sample.width;
+  const artCenter = (left + right) / (2 * sample.width);
+  const widthFactor = Math.max(1 / visibleWidth,cover.naturalWidth / cover.naturalHeight / slotAspect);
+  cover.style.setProperty('--sticker-width',widthFactor * 100 + '%');
+  cover.style.setProperty('--sticker-left',(0.5 - artCenter * widthFactor) * 100 + '%');
+}
 function tags(item) {
   return (item.region ? '<span class="tag region">' + e(item.region) + '</span>' : '') +
     (item.condition ? '<span class="tag condition' + (item.condition === '数字版' ? ' digital' : '') +
@@ -1064,7 +1107,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.12</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.13</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1302,6 +1345,11 @@ function render(keepScroll = false) {
   const screens = {library, detail, edit: editScreen, stats: statistics, wishes: wishScreen, flow};
   app.innerHTML = overallDemo() + screens[page]() + '<div id="cover-menu-root"></div><div id="modal-root">' +
     (modal ? modalContents() : '') + '</div>';
+  const standingCover = app.querySelector('.standing-card-label img');
+  if (standingCover) {
+    if (standingCover.complete) fitStandingCover(standingCover);
+    else standingCover.addEventListener('load',() => fitStandingCover(standingCover),{once:true});
+  }
   const view = document.querySelector('.view');
   if (view) view.scrollTop = oldScroll;
   const monthlyChart = document.querySelector('.monthly-chart');

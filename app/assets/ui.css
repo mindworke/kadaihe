@@ -216,9 +216,9 @@ h2 { font-size: 17px; font-weight: 740; }
 .standing-card.ns2 { background-position-x: 93.55%; }
 /* Only the central region between the printed header and serial strip shows game art. */
 .standing-card-label { position: absolute; inset: 27.27% 8.13% 25.86% 8.28%; overflow: hidden; }
-.standing-card-label img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
-/* Library covers occupy the central half of the source image. */
-.standing-card-label.framed img { left: 50%; right: auto; width: 200%; transform: translateX(-50%); }
+.standing-card-label img { position: absolute; inset: 0 auto 0 var(--sticker-left,0%); width: var(--sticker-width,100%); height: 100%; object-fit: cover; object-position: center; }
+/* Use the cover library's usual margins while waiting to measure the image. */
+.standing-card-label.framed img { --sticker-left: -50%; --sticker-width: 200%; }
 .detail-content { padding-top: 13px; }
 .identifiers { padding: 1px 14px; }
 .info-row { min-height: 46px; }

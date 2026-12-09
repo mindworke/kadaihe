@@ -92,19 +92,39 @@ const server = http.createServer(async (request, response) => {
     })));
     await page.screenshot({path:'build/ui-detail.png'});
     await action('back');
-    await page.evaluate(() => { state.items.find(item => item.id === 'sample-item-4').coverSource = '/covers/switch2/test.png'; });
-    await action('detail','[data-id="sample-item-4"]');
-    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'93.55%');
-    assert.ok(await shell.locator('.framed img').evaluate(cover => {
-      const style = getComputedStyle(cover);
-      const slotWidth = parseFloat(getComputedStyle(cover.parentElement).width);
-      return style.objectFit === 'cover' && style.objectPosition === '50% 50%' &&
-        Math.abs(parseFloat(style.width) - 2 * slotWidth) < 0.1;
-    }));
-    await action('toggle-detail-cover');
-    assert.equal(await page.locator('#full-cover').getAttribute('aria-hidden'),'false');
-    await action('toggle-detail-cover');
-    await action('back');
+    const paddedPhoto = '01234567-89ab-4cde-8012-3456789abcd0.jpg';
+    const paddedImage = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'),{width:400,height:300});
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0,0,400,300);
+      context.fillStyle = '#406c9c';
+      context.fillRect(120,0,164,300);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.route('**/photos/' + paddedPhoto,route =>
+      route.fulfill({contentType:'image/png',body:Buffer.from(paddedImage,'base64')}));
+    for (const coverSource of ['/covers/switch2/test.png',undefined]) {
+      await page.evaluate(({cover,coverSource}) => Object.assign(state.items.find(item => item.id === 'sample-item-4'),
+        {cover,coverSource}),{cover:paddedPhoto,coverSource});
+      await action('detail','[data-id="sample-item-4"]');
+      assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'93.55%');
+      await page.waitForFunction(() => document.querySelector('.standing-card-label img').style.getPropertyValue('--sticker-width'));
+      const crop = await shell.locator('img').evaluate(cover => {
+        const style = getComputedStyle(cover);
+        const width = parseFloat(style.width);
+        const left = -parseFloat(style.left) / width;
+        const right = left + parseFloat(getComputedStyle(cover.parentElement).width) / width;
+        return {left,right,vertical:style.objectPosition};
+      });
+      assert.ok(crop.left >= 0.30 && crop.left < 0.32 && crop.right > 0.69 && crop.right <= 0.71);
+      assert.equal(crop.vertical,'50% 50%');
+      await action('toggle-detail-cover');
+      assert.equal(await page.locator('#full-cover').getAttribute('aria-hidden'),'false');
+      assert.ok((await page.locator('#full-cover img').getAttribute('src')).endsWith(paddedPhoto));
+      await action('toggle-detail-cover');
+      await action('back');
+    }
     await tab('stats');
     assert.match(await page.locator('.stats-content').innerText(),/每月购入/);
     assert.doesNotMatch(await page.locator('.stats-content').innerText(),/每年购入/);
