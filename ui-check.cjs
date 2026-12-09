@@ -82,20 +82,24 @@ const server = http.createServer(async (request, response) => {
     assert.equal(shellResponse.status(),200);
     assert.equal(shellResponse.headers()['content-type'],'image/png');
     const shell = page.locator('.standing-card');
-    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'9.94%');
+    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'6.33%');
     assert.ok(await shell.locator('img').evaluate(cover => cover.decode().then(() => {
       const style = getComputedStyle(cover);
-      return style.objectFit === 'cover' && style.width === getComputedStyle(cover.parentElement).width;
+      const label = getComputedStyle(cover.parentElement);
+      const shellHeight = parseFloat(getComputedStyle(cover.parentElement.parentElement).height);
+      return style.objectFit === 'cover' && style.objectPosition === '50% 50%' && style.width === label.width &&
+        parseFloat(label.top) / shellHeight > 0.27 && parseFloat(label.bottom) / shellHeight > 0.25;
     })));
     await page.screenshot({path:'build/ui-detail.png'});
     await action('back');
     await page.evaluate(() => { state.items.find(item => item.id === 'sample-item-4').coverSource = '/covers/switch2/test.png'; });
     await action('detail','[data-id="sample-item-4"]');
-    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'90.17%');
+    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'93.55%');
     assert.ok(await shell.locator('.framed img').evaluate(cover => {
       const style = getComputedStyle(cover);
       const slotWidth = parseFloat(getComputedStyle(cover.parentElement).width);
-      return style.objectFit === 'cover' && Math.abs(parseFloat(style.width) - 2 * slotWidth) < 0.1;
+      return style.objectFit === 'cover' && style.objectPosition === '50% 50%' &&
+        Math.abs(parseFloat(style.width) - 2 * slotWidth) < 0.1;
     }));
     await action('toggle-detail-cover');
     assert.equal(await page.locator('#full-cover').getAttribute('aria-hidden'),'false');
