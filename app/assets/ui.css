@@ -115,9 +115,10 @@ h2 { font-size: 17px; font-weight: 740; }
 .sale-balance { margin-top: auto; padding: 0 7px 8px; color: var(--muted); font-size: 13px; font-weight: 750; overflow-wrap: anywhere; }
 .sale-profit.gain, .sale-balance.gain, .sold-metrics strong.gain { color: var(--accent-2); }
 .sale-profit.loss, .sale-balance.loss, .sold-metrics strong.loss { color: var(--green); }
-.sold-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sold-metrics strong { color: var(--ink); font-size: clamp(15px, 4.7vw, 25px); }
-.sold-summary-note { margin: 7px 3px 0; }
+.sold-metrics, .loan-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sold-metrics strong, .loan-metrics strong { color: var(--ink); font-size: clamp(15px, 4.7vw, 25px); }
+.loan-metrics div:first-child strong { color: var(--accent-2); }
+.sold-summary-note, .loan-summary-note { margin: 7px 3px 0; }
 .fab { position: absolute; right: 20px; bottom: 76px; width: 55px; height: 55px; display: grid; place-items: center; border-radius: 18px; color: white; background: var(--accent); box-shadow: 0 6px 15px #78322235; z-index: 2; }
 .tabbar { flex: none; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid var(--line); background: var(--paper); min-height: 62px; padding: 2px 10px; gap: 4px; }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; font-weight: 630; color: var(--muted); padding: 4px; border-radius: 12px; }

@@ -40,6 +40,7 @@ const server = http.createServer(async (request, response) => {
     const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('kadaihe')));
     const tab = (name) => action('tab','[data-page="' + name + '"]');
     const pickGroup = (name,option) => action(name,'[data-value="' + option + '"]');
+    const loanAmounts = () => page.locator('.loan-metrics strong').allTextContents();
     const assertFinance = async (total,average,breakdown) => {
       assert.equal(await page.locator('.stat-total strong').innerText(),total);
       assert.equal(await page.locator('.stat-total small').innerText(),'（单张均价：' + average + '）');
@@ -155,12 +156,16 @@ const server = http.createServer(async (request, response) => {
     await page.screenshot({path:'build/ui-stats.png'});
     await tab('flow');
     assert.match(await page.locator('.loan-card').first().innerText(),/逾期 3 天/);
+    assert.deepEqual(await page.locator('.loan-metrics span').allTextContents(),['借出回血','租金收入','运费']);
+    assert.deepEqual(await loanAmounts(),['¥15','¥15','¥0']);
     assert.match(await page.locator('.loan-card').first().innerText(),/租金 ¥15/);
     assert.equal(await page.locator('.wish-card').count(),0);
     assert.deepEqual(await page.locator('.segments button').allTextContents(),['借入','借出','已售']);
     await page.screenshot({path:'build/ui-flow.png'});
     await pickGroup('flow-mode','in');
     assert.match(await page.locator('.loan-card').innerText(),/月光咖啡馆.*借自 小林.*租金 ¥35\.50/s);
+    assert.deepEqual(await page.locator('.loan-metrics span').allTextContents(),['借入花费','租金支出','运费']);
+    assert.deepEqual(await loanAmounts(),['¥35.50','¥35.50','¥0']);
     await tab('wishes');
     assert.match(await page.locator('.wish-prices').innerText(),/¥30/);
     await page.screenshot({path:'build/ui-wishes.png'});
@@ -234,11 +239,15 @@ const server = http.createServer(async (request, response) => {
     assert.equal((await stored()).loans[0].due,outgoingDue);
     assert.equal((await stored()).loans[0].shipping,625);
     assert.match(await page.locator('.loan-card').first().innerText(),/小周.*剩余 9 天/s);
+    assert.deepEqual(await loanAmounts(),['¥14','¥20.25','¥6.25']);
+    await page.screenshot({path:'build/ui-flow-lending.png'});
     await action('toggle-reminder');
     assert.equal((await stored()).reminders,true);
     await action('return');
     await action('save-return');
     assert.match((await stored()).loans[0].returned,/^\d{4}-\d\d-\d\d$/);
+    assert.deepEqual(await loanAmounts(),['¥14','¥20.25','¥6.25']);
+    assert.equal(await page.locator('.loan-summary-note').textContent(),'含已归还记录');
     await action('history');
     assert.match(await page.locator('.sheet').innerText(),/塞尔达传说 旷野之息.*租金 ¥20\.25/s);
     await action('close-modal');
@@ -302,6 +311,8 @@ const server = http.createServer(async (request, response) => {
     assert.equal(edited.start,edits.start);
     assert.equal(edited.due,edits.due);
     assert.match(await page.locator('.loan-card').innerText(),new RegExp('应还 ' + edits.due));
+    assert.deepEqual(await loanAmounts(),['¥40.50','¥30.50','¥10']);
+    await page.screenshot({path:'build/ui-flow-borrowing.png'});
     await action('return');
     await action('save-return');
     await action('history');
@@ -317,6 +328,7 @@ const server = http.createServer(async (request, response) => {
     await action('save-rent');
     assert.match(await page.locator('.sheet').innerText(),/借入归还历史.*租金 ¥45\.55/s);
     await action('close-modal');
+    assert.deepEqual(await loanAmounts(),['¥55.55','¥45.55','¥10']);
     await tab('stats');
     await assertFinance('¥341.45','299.90元',['¥299.90','¥55.55','¥14','¥0']);
     await tab('wishes');
@@ -687,6 +699,7 @@ const server = http.createServer(async (request, response) => {
     assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥416');
     assert.deepEqual(await prefsPage.locator('.purchase-summary .info-row strong').allTextContents(),['¥400','¥13.50','¥-2.50','¥0']);
     await prefTab('flow');
+    assert.deepEqual(await prefsPage.locator('.loan-metrics strong').allTextContents(),['−¥2.50','¥5','¥7.50']);
     await prefAction('edit-loan');
     await prefAction('delete-loan');
     await prefAction('close-modal');
@@ -707,6 +720,7 @@ const server = http.createServer(async (request, response) => {
     assert.match(await prefsPage.locator('.sheet').innerText(),/删除借入记录/);
     await prefAction('confirm-delete-loan');
     assert.deepEqual((await prefState()).loans,[]);
+    assert.deepEqual(await prefsPage.locator('.loan-metrics strong').allTextContents(),['¥0','¥0','¥0']);
     await prefTab('stats');
     assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥400');
 

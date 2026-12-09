@@ -212,16 +212,18 @@ function purchaseHistory() {
     {date:item.date, price:item.price}
   ]);
 }
+function loanTotals(loans, borrowing) {
+  let rent = 0, shipping = 0;
+  for (const loan of loans) {
+    if (Number.isInteger(loan.rent) && loan.rent >= 0) rent += loan.rent;
+    if (Number.isInteger(loan.shipping) && loan.shipping >= 0) shipping += loan.shipping;
+  }
+  return {rent,shipping,total:borrowing ? rent + shipping : rent - shipping};
+}
 function spending(purchases) {
   const cost = financial(purchases).sum;
-  let borrowed = 0;
-  let lent = 0;
-  for (const loan of state.loans) {
-    const rent = Number.isInteger(loan.rent) && loan.rent >= 0 ? loan.rent : 0;
-    const shipping = Number.isInteger(loan.shipping) && loan.shipping >= 0 ? loan.shipping : 0;
-    if (loan.direction === 'in') borrowed += rent + shipping;
-    else lent += rent - shipping;
-  }
+  const borrowed = loanTotals(loansFor('in'),true).total;
+  const lent = loanTotals(loansFor('out'),false).total;
   const sold = soldItems().reduce((sum,item) => sum + saleProceeds(item),0);
   return {cost,borrowed,lent,sold,total:cost + borrowed - lent - sold};
 }
@@ -994,6 +996,15 @@ function personLoans(person) {
         '<p class="muted inset">暂无' + label + '记录</p>') + '</div>';
   }).join('');
 }
+function loanSummary(loans, borrowing) {
+  const {rent,shipping,total} = loanTotals(loans,borrowing);
+  const title = borrowing ? '借入花费' : '借出回血';
+  const metrics = [[title,total],[borrowing ? '租金支出' : '租金收入',rent],['运费',shipping]];
+  return '<section aria-label="' + title + '汇总"><div class="metrics loan-metrics">' + metrics.map(([label,amount]) =>
+    '<div><span>' + label + '</span><strong>' + (amount < 0 ? '−' + price(-amount) : price(amount)) +
+    '</strong></div>').join('') + '</div>' +
+    (loans.some(loan => loan.returned) ? '<p class="muted loan-summary-note">含已归还记录</p>' : '') + '</section>';
+}
 function soldSummary(items) {
   let gain = 0, loss = 0, missing = 0;
   for (const item of items) {
@@ -1020,7 +1031,7 @@ function flow() {
     const entries = loansFor(mode);
     const active = entries.filter(loan => !loan.returned).sort((a,b) => String(a.due).localeCompare(String(b.due)));
     const count = entries.length - active.length;
-    body = button('按人查看 ' + icon('right',16),'loan-contacts','secondary full') +
+    body = loanSummary(entries,borrowing) + button('按人查看 ' + icon('right',16),'loan-contacts','secondary full') +
       (active.length ? active.map(loan => loanTile(loan)).join('') :
         empty('transfer',borrowing ? '暂无借入的卡带' : '暂无借出的卡带'));
     body += button(icon('plus',18) + (borrowing ? ' 登记借入' : ' 登记借出'),
@@ -1120,7 +1131,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.14</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.15</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
