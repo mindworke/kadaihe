@@ -78,11 +78,12 @@ public final class MainActivity extends Activity {
                     } catch (IOException ignored) { return missing(); }
                 }
                 String asset = path.substring(1);
-                if (!asset.matches("(index\\.html|ui\\.css|app\\.js|catalog\\.js|csv\\.js|accessories\\.js|sample[1-4]\\.jpg)")) return missing();
+                if (!asset.matches("(index\\.html|ui\\.css|app\\.js|catalog\\.js|csv\\.js|accessories\\.js|sample[1-4]\\.jpg|cartridge-shells\\.png)")) return missing();
                 String mime;
                 if (asset.endsWith(".html")) mime = "text/html";
                 else if (asset.endsWith(".js")) mime = "application/javascript";
                 else if (asset.endsWith(".css")) mime = "text/css";
+                else if (asset.endsWith(".png")) mime = "image/png";
                 else mime = "image/jpeg";
                 try { return response(mime, getAssets().open(asset)); }
                 catch (IOException ignored) { return missing(); }

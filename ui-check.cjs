@@ -3,7 +3,7 @@ const {mkdir,readFile} = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.jpg':'image/jpeg'};
+const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.jpg':'image/jpeg','.png':'image/png'};
 const testPhoto = '/photos/01234567-89ab-4cde-8012-3456789abcde.jpg';
 let webAssetPaths;
 const server = http.createServer(async (request, response) => {
@@ -75,9 +75,31 @@ const server = http.createServer(async (request, response) => {
     await action('filter');
     await action('clear-filter');
     assert.equal(await page.locator('.cover-tile').count(),4);
+    const shellRequest = page.waitForResponse(response => new URL(response.url()).pathname === '/cartridge-shells.png');
     await action('detail','[data-id="sample-item-1"]');
     assert.match(await page.locator('.hero').innerText(),/雾岛物语/);
+    const shellResponse = await shellRequest;
+    assert.equal(shellResponse.status(),200);
+    assert.equal(shellResponse.headers()['content-type'],'image/png');
+    const shell = page.locator('.standing-card');
+    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'9.94%');
+    assert.ok(await shell.locator('img').evaluate(cover => cover.decode().then(() => {
+      const style = getComputedStyle(cover);
+      return style.objectFit === 'cover' && style.width === getComputedStyle(cover.parentElement).width;
+    })));
     await page.screenshot({path:'build/ui-detail.png'});
+    await action('back');
+    await page.evaluate(() => { state.items.find(item => item.id === 'sample-item-4').coverSource = '/covers/switch2/test.png'; });
+    await action('detail','[data-id="sample-item-4"]');
+    assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'90.17%');
+    assert.ok(await shell.locator('.framed img').evaluate(cover => {
+      const style = getComputedStyle(cover);
+      const slotWidth = parseFloat(getComputedStyle(cover.parentElement).width);
+      return style.objectFit === 'cover' && Math.abs(parseFloat(style.width) - 2 * slotWidth) < 0.1;
+    }));
+    await action('toggle-detail-cover');
+    assert.equal(await page.locator('#full-cover').getAttribute('aria-hidden'),'false');
+    await action('toggle-detail-cover');
     await action('back');
     await tab('stats');
     assert.match(await page.locator('.stats-content').innerText(),/每月购入/);
@@ -127,6 +149,7 @@ const server = http.createServer(async (request, response) => {
     assert.equal(first.barcode,'1234567890123');
     assert.equal(first.condition,'数字版');
     assert.match(await page.locator('.hero').innerText(),/数字版/);
+    assert.equal(await page.locator('.standing-card-label').count(),0,'Missing cover should leave the shell blank');
     assert.equal(await page.evaluate(() => parseCollectionCsv(makeCollectionCsv(state)).cards[0].condition),'数字版');
     await action('back');
     await action('filter');

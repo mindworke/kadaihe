@@ -701,7 +701,9 @@ function detail() {
     '<div class="hero-copy"><h2>' + e(item.name) + '</h2><p>' +
       e([platforms[platformOf(item)], item.region && item.region + '版', item.condition,
         item.status === 'sold' && '已售'].filter(Boolean).join(' · ')) +
-    '</p></div><div class="standing-card ' + platformOf(item) + '">' + art(item) + '<i></i></div></div>' +
+    '</p></div><div class="standing-card ' + platformOf(item) + '" aria-hidden="true">' +
+    (source ? '<span class="standing-card-label' + (framed ? ' framed' : '') + '"><img src="' +
+      e(source) + '" alt="" draggable="false"></span>' : '') + '</div></div>' +
     (source ? '<div id="full-cover" class="detail-full-cover" role="img" aria-hidden="true" aria-label="' +
       e(item.name + '完整封面') + '">' + art(item, 'full-cover-art') + '</div>' +
       button(icon('down',19), 'toggle-detail-cover', 'cover-pull-handle',
@@ -1062,7 +1064,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.10</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.11</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
