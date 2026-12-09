@@ -83,6 +83,16 @@ const server = http.createServer(async (request, response) => {
     assert.equal(shellResponse.headers()['content-type'],'image/png');
     const shell = page.locator('.standing-card');
     assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'6.33%');
+    assert.equal(await shell.locator('.standing-card-code').innerText(),'LA-H-XXXXX-JPN');
+    assert.deepEqual(await page.evaluate(() => [
+      {name:'马里奥赛车 8 豪华版',platform:'ns1',region:'日'},
+      {name:'马里奥赛车 世界',platform:'ns2',region:'日'},
+      {name:'马里奥赛车 世界',platform:'ns2',region:'美'},
+      {name:'马里奥赛车 8 豪华版 DLC 同捆',platform:'ns1',region:'日'},
+      {name:'示例游戏',platform:'ns1',region:'港'}
+    ].map(cartridgeStickerCode)),[
+      'LA-H-AABPA-JPN','LB-AAAAA-JPN-0','LB-XXXXX-USA-0','LA-H-XXXXX-JPN','LA-H-XXXXX-XXX'
+    ]);
     assert.ok(await shell.locator('img').evaluate(cover => cover.decode().then(() => {
       const style = getComputedStyle(cover);
       const label = getComputedStyle(cover.parentElement);
@@ -109,6 +119,7 @@ const server = http.createServer(async (request, response) => {
         {cover,coverSource}),{cover:paddedPhoto,coverSource});
       await action('detail','[data-id="sample-item-4"]');
       assert.equal(await shell.evaluate(card => getComputedStyle(card).backgroundPositionX),'93.55%');
+      assert.equal(await shell.locator('.standing-card-code').innerText(),'LB-XXXXX-CHN-0');
       await page.waitForFunction(() => document.querySelector('.standing-card-label img').style.getPropertyValue('--sticker-width'));
       const crop = await shell.locator('img').evaluate(cover => {
         const style = getComputedStyle(cover);
@@ -173,6 +184,7 @@ const server = http.createServer(async (request, response) => {
     assert.equal(first.barcode,'1234567890123');
     assert.equal(first.condition,'数字版');
     assert.match(await page.locator('.hero').innerText(),/数字版/);
+    assert.equal(await shell.locator('.standing-card-code').innerText(),'数字版');
     assert.equal(await page.locator('.standing-card-label').count(),0,'Missing cover should leave the shell blank');
     assert.equal(await page.evaluate(() => parseCollectionCsv(makeCollectionCsv(state)).cards[0].condition),'数字版');
     await action('back');

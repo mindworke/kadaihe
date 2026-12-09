@@ -473,6 +473,18 @@ function catalogGame(item) {
   const aliases = gameDirectory.aliases.get(key);
   return direct || (aliases?.size === 1 ? aliases.values().next().value : null);
 }
+const stickerRegionCodes = new Map([['日','JPN'],['美','USA'],['欧','EUR'],['国','CHN']]);
+const verifiedJapaneseStickerCodes = new Map([
+  [gameKey('马里奥赛车 8 豪华版','ns1'),'LA-H-AABPA-JPN'],
+  [gameKey('马里奥赛车 世界','ns2'),'LB-AAAAA-JPN-0']
+]);
+function cartridgeStickerCode(item) {
+  if (item.condition === '数字版') return '数字版';
+  const verified = item.region === '日' && verifiedJapaneseStickerCodes.get(catalogGame(item)?.key);
+  if (verified) return verified;
+  const region = stickerRegionCodes.get(item.region) || 'XXX';
+  return platformOf(item) === 'ns2' ? 'LB-XXXXX-' + region + '-0' : 'LA-H-XXXXX-' + region;
+}
 function gameGenre(item) {
   if (gameGenres.includes(item.genre)) return item.genre;
   const match = catalogGame(item);
@@ -744,9 +756,10 @@ function detail() {
     '<div class="hero-copy"><h2>' + e(item.name) + '</h2><p>' +
       e([platforms[platformOf(item)], item.region && item.region + '版', item.condition,
         item.status === 'sold' && '已售'].filter(Boolean).join(' · ')) +
-    '</p></div><div class="standing-card ' + platformOf(item) + '" aria-hidden="true">' +
+    '</p></div><div class="standing-card ' + platformOf(item) + '">' +
     (source ? '<span class="standing-card-label' + (framed ? ' framed' : '') + '"><img src="' +
-      e(source) + '" alt="" draggable="false"></span>' : '') + '</div></div>' +
+      e(source) + '" alt="" draggable="false"></span>' : '') +
+    '<span class="standing-card-code">' + e(cartridgeStickerCode(item)) + '</span></div></div>' +
     (source ? '<div id="full-cover" class="detail-full-cover" role="img" aria-hidden="true" aria-label="' +
       e(item.name + '完整封面') + '">' + art(item, 'full-cover-art') + '</div>' +
       button(icon('down',19), 'toggle-detail-cover', 'cover-pull-handle',
@@ -1107,7 +1120,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.13</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.14</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +

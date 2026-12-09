@@ -219,6 +219,11 @@ h2 { font-size: 17px; font-weight: 740; }
 .standing-card-label img { position: absolute; inset: 0 auto 0 var(--sticker-left,0%); width: var(--sticker-width,100%); height: 100%; object-fit: cover; object-position: center; }
 /* Use the cover library's usual margins while waiting to measure the image. */
 .standing-card-label.framed img { --sticker-left: -50%; --sticker-width: 200%; }
+.standing-card-code {
+  position: absolute; inset: 74.14% 8.13% 16.8% 8.28%; display: grid; place-items: center;
+  color: #fffaf4; font: 650 clamp(6px, 1.85vw, 9px) / 1 ui-monospace, monospace;
+  letter-spacing: .04em; white-space: nowrap;
+}
 .detail-content { padding-top: 13px; }
 .identifiers { padding: 1px 14px; }
 .info-row { min-height: 46px; }
