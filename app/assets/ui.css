@@ -225,6 +225,33 @@ h2 { font-size: 17px; font-weight: 740; }
   color: #fffaf4; font: 650 clamp(6px, 1.85vw, 9px) / 1 ui-monospace, monospace;
   letter-spacing: .04em; white-space: nowrap;
 }
+.hero.digital-hero { min-height: 226px; padding: 22px 24px 26px 23px; gap: 16px; }
+.digital-hero .hero-image { object-position: center 59%; }
+.hero.digital-hero::before {
+  background: linear-gradient(90deg, #111a29e8 1%, #141c2ac4 36%, #19212f62 76%, #18243666 100%),
+    linear-gradient(0deg, #14192153, transparent 66%);
+}
+.digital-hero .hero-copy h2 { text-wrap: balance; text-shadow: 0 2px 8px #1017255e; }
+.digital-hero .hero-copy p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.digital-edition {
+  background: #18365d; border: 1px solid #b3c9f052; color: #f6fbff;
+  border-radius: 6px; font-size: 12px; padding: 1px 6px 2px; white-space: nowrap;
+}
+.digital-artwork {
+  flex: 0 0 clamp(88px, 27vw, 124px); align-self: center; border-radius: 8px;
+  box-shadow: 0 13px 23px #0a1124a6, 0 3px 7px #080e1ab5;
+}
+.digital-artwork-crop {
+  position: relative; aspect-ratio: 540 / 767; border-radius: inherit;
+  overflow: hidden; background: #28466a;
+}
+.digital-artwork-crop::after {
+  content: ''; position: absolute; inset: 0; border: 1px solid #ffffff38; border-radius: inherit;
+}
+.digital-artwork-crop img {
+  position: absolute; top: var(--digital-cover-top,0%); left: var(--digital-cover-left,0%);
+  width: var(--digital-cover-width,100%); height: var(--digital-cover-height,100%); object-fit: cover;
+}
 .detail-content { padding-top: 13px; }
 .identifiers { padding: 1px 14px; }
 .info-row { min-height: 46px; }

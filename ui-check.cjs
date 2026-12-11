@@ -137,6 +137,32 @@ const server = http.createServer(async (request, response) => {
       await action('toggle-detail-cover');
       await action('back');
     }
+    for (const coverSource of ['/covers/switch2/test.png',undefined]) {
+      await page.evaluate(({cover,coverSource}) => Object.assign(state.items.find(item => item.id === 'sample-item-4'),
+        {cover,coverSource,condition:'数字版'}),{cover:paddedPhoto,coverSource});
+      await action('detail','[data-id="sample-item-4"]');
+      assert.equal(await shell.count(),0);
+      assert.equal(await page.locator('.digital-edition').innerText(),'数字版');
+      const artwork = page.locator('.digital-artwork img');
+      await page.waitForFunction(() => document.querySelector('.digital-artwork img')?.style.getPropertyValue('--digital-cover-width'));
+      const crop = await artwork.evaluate(cover => {
+        const style = getComputedStyle(cover);
+        const width = parseFloat(style.width), height = parseFloat(style.height);
+        return {
+          left: -parseFloat(style.left) / width,
+          right: (cover.parentElement.clientWidth - parseFloat(style.left)) / width,
+          top: -parseFloat(style.top) / height,
+        };
+      });
+      assert.ok(crop.left >= 0.30 && crop.right <= 0.71,'Artwork should fill the slot without white side margins');
+      if (coverSource) assert.ok(crop.top >= 0.15,'The Switch 2 library crop should remove the packaging masthead');
+      await action('toggle-detail-cover');
+      assert.equal(await page.locator('#full-cover').getAttribute('aria-hidden'),'false');
+      assert.ok((await page.locator('#full-cover img').getAttribute('src')).endsWith(paddedPhoto));
+      await action('toggle-detail-cover');
+      await action('back');
+    }
+    await page.evaluate(() => Object.assign(state.items.find(item => item.id === 'sample-item-4'),{condition:'裸卡'}));
     await tab('stats');
     assert.match(await page.locator('.stats-content').innerText(),/每月购入/);
     assert.doesNotMatch(await page.locator('.stats-content').innerText(),/每年购入/);
@@ -188,9 +214,9 @@ const server = http.createServer(async (request, response) => {
     assert.equal(first.price,29990);
     assert.equal(first.barcode,'1234567890123');
     assert.equal(first.condition,'数字版');
-    assert.match(await page.locator('.hero').innerText(),/数字版/);
-    assert.equal(await shell.locator('.standing-card-code').innerText(),'数字版');
-    assert.equal(await page.locator('.standing-card-label').count(),0,'Missing cover should leave the shell blank');
+    assert.equal(await page.locator('.digital-edition').innerText(),'数字版');
+    assert.equal(await shell.count(),0);
+    assert.equal(await page.locator('.digital-artwork').count(),0,'Missing cover should leave only the digital title and tag');
     assert.equal(await page.evaluate(() => parseCollectionCsv(makeCollectionCsv(state)).cards[0].condition),'数字版');
     await action('back');
     await action('filter');

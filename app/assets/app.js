@@ -280,18 +280,17 @@ function art(item, extra = '') {
       '<span class="art-mark">' + icon('cartridge', 28) + '</span><span class="art-name">' + e(item.name) + '</span>') +
     '</span>';
 }
-function fitStandingCover(cover) {
-  if (!cover.isConnected || !cover.naturalWidth) return;
+function coverSideBounds(cover) {
   const sample = document.createElement('canvas');
   sample.width = 256;
   sample.height = 96;
   const context = sample.getContext('2d');
-  if (!context) return;
+  if (!context) return {left:0,right:1};
   let pixels;
   try {
     context.drawImage(cover,0,0,sample.width,sample.height);
     pixels = context.getImageData(0,0,sample.width,sample.height).data;
-  } catch (_) { return; }
+  } catch (_) { return {left:0,right:1}; }
 
   const blankColumn = x => {
     let colored = 0;
@@ -305,23 +304,51 @@ function fitStandingCover(cover) {
   let left = 0, right = sample.width;
   while (left < right && blankColumn(left)) left++;
   while (right > left && blankColumn(right - 1)) right--;
-  if (right - left < sample.width / 4) {
-    left = 0;
-    right = sample.width;
-  } else {
-    // Round into the artwork to remove the blended edge of a resampled white border.
-    left = left >= 2 ? left + 1 : 0;
-    right = right <= sample.width - 2 ? right - 1 : sample.width;
-  }
+  if (right - left < sample.width / 4) return {left:0,right:1};
+  // Round into the artwork to remove the blended edge of a resampled white border.
+  left = left >= 2 ? left + 1 : 0;
+  right = right <= sample.width - 2 ? right - 1 : sample.width;
+  return {left:left / sample.width,right:right / sample.width};
+}
 
+function fitStandingCover(cover) {
+  if (!cover.isConnected || !cover.naturalWidth) return;
   const slot = getComputedStyle(cover.parentElement);
   const slotAspect = parseFloat(slot.width) / parseFloat(slot.height);
   if (!Number.isFinite(slotAspect) || slotAspect <= 0) return;
-  const visibleWidth = (right - left) / sample.width;
-  const artCenter = (left + right) / (2 * sample.width);
-  const widthFactor = Math.max(1 / visibleWidth,cover.naturalWidth / cover.naturalHeight / slotAspect);
+  const {left,right} = coverSideBounds(cover);
+  const artCenter = (left + right) / 2;
+  const widthFactor = Math.max(1 / (right - left),cover.naturalWidth / cover.naturalHeight / slotAspect);
   cover.style.setProperty('--sticker-width',widthFactor * 100 + '%');
   cover.style.setProperty('--sticker-left',(0.5 - artCenter * widthFactor) * 100 + '%');
+}
+function fitDigitalArtwork(cover) {
+  if (!cover.isConnected) return;
+  if (!cover.naturalWidth) {
+    cover.closest('.digital-artwork').hidden = true;
+    return;
+  }
+  let {left,right} = coverSideBounds(cover);
+  let top = 0, bottom = 1;
+  const libraryPlatform = cover.dataset.coverPlatform;
+  // Padded library covers use consistent box proportions. Manual images and older
+  // unpadded covers keep their artwork and get a conventional center crop.
+  if (libraryPlatform && left >= 0.15 && right <= 0.85) {
+    const switch2 = libraryPlatform === 'switch2';
+    left += 0.004;
+    right -= switch2 ? 0.022 : 0.008;
+    top = switch2 ? 0.153 : 0.024;
+    bottom = switch2 ? 0.964 : 0.977;
+  }
+  const slotAspect = cover.parentElement.clientWidth / cover.parentElement.clientHeight;
+  if (!Number.isFinite(slotAspect) || slotAspect <= 0) return;
+  const imageAspect = cover.naturalWidth / cover.naturalHeight;
+  const width = Math.max(1 / (right - left),imageAspect / (slotAspect * (bottom - top)));
+  const height = width * slotAspect / imageAspect;
+  cover.style.setProperty('--digital-cover-width',width * 100 + '%');
+  cover.style.setProperty('--digital-cover-height',height * 100 + '%');
+  cover.style.setProperty('--digital-cover-left',(0.5 - (left + right) * width / 2) * 100 + '%');
+  cover.style.setProperty('--digital-cover-top',(0.5 - (top + bottom) * height / 2) * 100 + '%');
 }
 function tags(item) {
   return (item.region ? '<span class="tag region">' + e(item.region) + '</span>' : '') +
@@ -481,7 +508,6 @@ const verifiedJapaneseStickerCodes = new Map([
   [gameKey('马里奥赛车 世界','ns2'),'LB-AAAAA-JPN-0']
 ]);
 function cartridgeStickerCode(item) {
-  if (item.condition === '数字版') return '数字版';
   const verified = item.region === '日' && verifiedJapaneseStickerCodes.get(catalogGame(item)?.key);
   if (verified) return verified;
   const region = stickerRegionCodes.get(item.region) || 'XXX';
@@ -747,21 +773,27 @@ function detail() {
   const balance = saleBalance(item);
   const source = imageUrl(item.cover);
   const framed = libraryCoverPath(item);
+  const digital = item.condition === '数字版';
+  const edition = [platforms[platformOf(item)], item.region && item.region + '版',
+    !digital && item.condition].filter(Boolean).join(' · ');
+  const artwork = digital ? (source ? '<div class="digital-artwork"><div class="digital-artwork-crop"><img src="' +
+    e(source) + '" alt="" draggable="false"' + (framed ? ' ' + dataAttr('cover-platform',framed.split('/')[2]) : '') +
+    '></div></div>' : '') : '<div class="standing-card ' + platformOf(item) + '">' +
+    (source ? '<span class="standing-card-label' + (framed ? ' framed' : '') + '"><img src="' +
+      e(source) + '" alt="" draggable="false"></span>' : '') +
+    '<span class="standing-card-code">' + e(cartridgeStickerCode(item)) + '</span></div>';
   const purchase = [item.channel, Number.isInteger(item.price) ? price(item.price) : ''].filter(Boolean).join(' · ') || '—';
   const progress = Math.max(0,Math.min(100,Number(item.progress) || 0));
   const progressLabel = progress === 100 ? '已通关' : progress > 0 ? '游玩中' : '未开始';
   const active = outgoingLoan(item.id);
   const photos = (item.photos || []).filter(name => imageUrl(name));
   return header('卡带详情',{back:true,actions:button('编辑','edit','text-btn')}) +
-    '<main class="view detail-view"><section class="detail-cover-header"><div class="hero ' + tone(item.name) + '">' +
+    '<main class="view detail-view"><section class="detail-cover-header"><div class="hero ' + tone(item.name) +
+    (digital ? ' digital-hero' : '') + '">' +
     (source ? '<img class="hero-image' + (framed ? ' hero-library-cover' : '') + '" src="' + e(source) + '" alt="">' : '') +
-    '<div class="hero-copy"><h2>' + e(item.name) + '</h2><p>' +
-      e([platforms[platformOf(item)], item.region && item.region + '版', item.condition,
-        item.status === 'sold' && '已售'].filter(Boolean).join(' · ')) +
-    '</p></div><div class="standing-card ' + platformOf(item) + '">' +
-    (source ? '<span class="standing-card-label' + (framed ? ' framed' : '') + '"><img src="' +
-      e(source) + '" alt="" draggable="false"></span>' : '') +
-    '<span class="standing-card-code">' + e(cartridgeStickerCode(item)) + '</span></div></div>' +
+    '<div class="hero-copy"><h2>' + e(item.name) + '</h2><p>' + e(edition) +
+    (digital ? ' <span class="digital-edition">数字版</span>' : '') +
+    (item.status === 'sold' ? ' · 已售' : '') + '</p></div>' + artwork + '</div>' +
     (source ? '<div id="full-cover" class="detail-full-cover" role="img" aria-hidden="true" aria-label="' +
       e(item.name + '完整封面') + '">' + art(item, 'full-cover-art') + '</div>' +
       button(icon('down',19), 'toggle-detail-cover', 'cover-pull-handle',
@@ -1131,7 +1163,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.15</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.16</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1373,6 +1405,13 @@ function render(keepScroll = false) {
   if (standingCover) {
     if (standingCover.complete) fitStandingCover(standingCover);
     else standingCover.addEventListener('load',() => fitStandingCover(standingCover),{once:true});
+  }
+  const digitalArtwork = app.querySelector('.digital-artwork img');
+  if (digitalArtwork) {
+    if (digitalArtwork.complete) fitDigitalArtwork(digitalArtwork);
+    else for (const event of ['load','error']) {
+      digitalArtwork.addEventListener(event,() => fitDigitalArtwork(digitalArtwork),{once:true});
+    }
   }
   const view = document.querySelector('.view');
   if (view) view.scrollTop = oldScroll;
