@@ -36,9 +36,9 @@
 
 ## 安装
 
-[直接下载安卓 APK（卡带盒 2.6.16）](https://raw.githubusercontent.com/mindworke/kadaihe/apk-2.6.16/kadaihe-2.6.16.apk)
+[直接下载安卓 APK（卡带盒 2.6.18）](https://raw.githubusercontent.com/mindworke/kadaihe/apk-2.6.18/kadaihe-2.6.18.apk)
 
-需要 Android 8.0（API 26）或以上。更新签名一致的安装包时，可以直接覆盖安装。ZIP 备份可在「设置与备份」中导出。
+需要 Android 8.0（API 26）或以上。2.6.17 可直接覆盖升级。从 2.6.16 或更早的版本迁移，请先在旧版的「设置与备份」中导出 ZIP，再在新版中恢复。
 
 ## 日版封面下载与访问令牌
 
