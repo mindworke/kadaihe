@@ -57,6 +57,18 @@ h2 { font-size: 17px; font-weight: 740; }
 .primary { background: var(--accent); color: white; }
 .secondary { background: var(--panel); border: 1px solid var(--line); }
 .filter-btn { font-size: 14px; border-radius: 100px; padding: 6px 12px; min-height: 36px; }
+.collection-filters { gap: 7px; }
+.collection-filters .filter-btn { flex: none; padding-inline: 8px; white-space: nowrap; }
+.collection-filters .icon-btn { width: 36px; }
+.collection-types {
+  display: flex; flex: 1; min-width: 0; gap: 1px; border-radius: 100px;
+  background: var(--soft); padding: 2px;
+}
+.collection-types button {
+  flex: 1 0 auto; border-radius: inherit; padding: 4px 3px; min-height: 32px;
+  color: var(--muted); font-size: clamp(10px, 2.8vw, 13px); font-weight: 680; white-space: nowrap;
+}
+.collection-types button.active { color: #18365d; background: var(--panel); box-shadow: 0 1px 3px #442a181c; }
 .full { width: 100%; }
 .cover-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
 .cover-tile { text-align: start; border-radius: 15px; background: #fff; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 2px 3px #32200e08; min-width: 0; display: flex; flex-direction: column; }
@@ -101,7 +113,13 @@ h2 { font-size: 17px; font-weight: 740; }
   text-orientation: upright;
   line-height: 1.1;
 }
-.cover-top .tag.condition.digital { color: #fff; background: #18365d; }
+.cover-top .tag.condition.digital { color: #fff; background: #18365d; writing-mode: horizontal-tb; padding: 3px 6px; }
+.cover-top .digital-tile-art { background: linear-gradient(152deg, #f3f6fc 8%, #e8eef8 100%); }
+.cover-top .digital-tile-art img {
+  inset: 49% auto auto 50%; transform: translate(-50%, -50%);
+  width: calc(100% - 12px); height: auto; aspect-ratio: 16 / 9;
+  border-radius: 6px; box-shadow: 0 3px 8px #18365d40, 0 0 0 1px #18365d1f;
+}
 .platform-tag { position: absolute; top: 6px; left: 6px; background: var(--tint); color: var(--accent-2); }
 .cover-title {
   width: 100%;
@@ -248,6 +266,7 @@ h2 { font-size: 17px; font-weight: 740; }
 .digital-artwork-crop::after {
   content: ''; position: absolute; inset: 0; border: 1px solid #ffffff38; border-radius: inherit;
 }
+.digital-artwork-crop.landscape { aspect-ratio: 16 / 9; }
 .digital-artwork-crop img {
   position: absolute; top: var(--digital-cover-top,0%); left: var(--digital-cover-left,0%);
   width: var(--digital-cover-width,100%); height: var(--digital-cover-height,100%); object-fit: cover;

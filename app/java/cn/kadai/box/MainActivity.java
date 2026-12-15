@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
                     } catch (IOException ignored) { return missing(); }
                 }
                 String asset = path.substring(1);
-                if (!asset.matches("(index\\.html|ui\\.css|app\\.js|catalog\\.js|csv\\.js|accessories\\.js|sample[1-4]\\.jpg|cartridge-shells\\.png)")) return missing();
+                if (!asset.matches("(index\\.html|ui\\.css|app\\.js|catalog\\.js|csv\\.js|accessories\\.js|digital-art\\.js|sample[1-4]\\.jpg|cartridge-shells\\.png)")) return missing();
                 String mime;
                 if (asset.endsWith(".html")) mime = "text/html";
                 else if (asset.endsWith(".js")) mime = "application/javascript";
@@ -323,7 +323,7 @@ public final class MainActivity extends Activity {
                 try {
                     CoverLibrary library = covers();
                     if (refreshIndex) library.loadIndex(true);
-                    File image = library.image(path, refresh);
+                    File image = path.startsWith("/store/software/") ? library.storeArtwork(path, refresh) : library.image(path, refresh);
                     if (!request.equals(activeCoverRequest.get())) return;
                     String name;
                     try { name = savePhoto(() -> new FileInputStream(image), false); }

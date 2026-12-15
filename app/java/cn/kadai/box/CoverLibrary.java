@@ -21,8 +21,10 @@ final class CoverLibrary {
     private static final String HOST = "kadaihe-cover-downloads.primeaster16.chatgpt.site";
     static final String CACHE_DIRECTORY = "jp-covers-public";
     private static final String ORIGIN = "https://" + HOST;
+    private static final String STORE_ART_ORIGIN = "https://assets.nintendo.com/image/upload/c_limit,w_640/q_auto/f_jpg";
     private static final int MAX_INDEX = 8 * 1024 * 1024;
     private static final int MAX_PNG = 32 * 1024 * 1024;
+    private static final int MAX_STORE_ART = 4 * 1024 * 1024;
     private static final long MAX_CACHE = 64L * 1024 * 1024;
     private static final long CACHE_TTL = 24L * 60 * 60 * 1000;
 
@@ -138,6 +140,33 @@ final class CoverLibrary {
         return touch(png);
     }
 
+    File storeArtwork(String path, boolean force) throws IOException {
+        if (!path.matches("/store/software/switch2?/[0-9]{14}/[a-f0-9]{64}")) throw new SiteError("missing");
+        File jpeg = new File(cache, path.substring(path.lastIndexOf('/') + 1) + ".jpg");
+        if (!force && jpeg.isFile()) return touch(jpeg);
+        HttpURLConnection connection = connect(new URL(STORE_ART_ORIGIN + path), "image/jpeg", "");
+        try {
+            status(connection, MAX_STORE_ART, false);
+            File temp = temporaryFile();
+            try {
+                try (DataInputStream input = new DataInputStream(connection.getInputStream());
+                     OutputStream output = Files.newOutputStream(temp.toPath())) {
+                    if (input.readUnsignedShort() != 0xffd8) throw new SiteError("invalid-image");
+                    output.write(0xff);
+                    output.write(0xd8);
+                    Store.copyLimited(input, output, MAX_STORE_ART - 2);
+                }
+                replace(temp, jpeg);
+                trimImages(jpeg);
+            } finally {
+                temp.delete();
+            }
+        } finally {
+            connection.disconnect();
+        }
+        return touch(jpeg);
+    }
+
     static void clearFiles(File cache) {
         File[] files = cache.listFiles();
         if (files != null) for (File file : files) file.delete();
@@ -148,7 +177,11 @@ final class CoverLibrary {
     }
 
     private HttpURLConnection connect(String path, String accept, String tag) throws IOException {
-        HttpURLConnection connection = connections.open(new URL(ORIGIN + path));
+        return connect(new URL(ORIGIN + path), accept, tag);
+    }
+
+    private HttpURLConnection connect(URL url, String accept, String tag) throws IOException {
+        HttpURLConnection connection = connections.open(url);
         connection.setConnectTimeout(12000);
         connection.setReadTimeout(15000);
         connection.setInstanceFollowRedirects(false);
@@ -239,7 +272,7 @@ final class CoverLibrary {
     }
 
     private void trimImages(File keep) {
-        File[] images = cache.listFiles((dir, name) -> name.endsWith(".png"));
+        File[] images = cache.listFiles((dir, name) -> name.endsWith(".png") || name.endsWith(".jpg"));
         if (images == null) return;
         Arrays.sort(images, Comparator.comparingLong(File::lastModified));
         long total = 0;

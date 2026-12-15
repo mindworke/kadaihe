@@ -1,0 +1,31 @@
+'use strict';
+
+// Public Nintendo US Store artwork. The path identifies the exact software product.
+const digitalArtworkCatalog = [
+  ["马里奥赛车 世界", "/store/software/switch2/70010000095431/0485f410193ca12f92a2f615ea608bb437540f321bd05e464593c33fefa09bf2",
+    ["马里奥赛车世界", "Mario Kart World"]],
+  ["耀西与不可思议的图鉴", "/store/software/switch2/70010000119859/d2b11f86775f1c75383f6ac30aa63ca8b2ee2f70f5d977aed0216b7b299f1ce2",
+    ["耀西不可思议的图鉴", "耀西與不可思議的圖鑑", "耀西图鉴", "Yoshi and the Mysterious Book"]],
+  ["塞尔达传说 旷野之息", "/store/software/switch/70010000000025/7137262b5a64d921e193653f8aa0b722925abc5680380ca0e18a5cfd91697f58",
+    ["旷野之息", "荒野之息", "薩爾達傳說 曠野之息", "曠野之息", "The Legend of Zelda Breath of the Wild"]],
+  ["塞尔达传说 旷野之息", "/store/software/switch2/70010000096817/cfe9f8d674be958326d3ba11fc7598a4383e5c5d7809b6239ccac0783aac6cd8",
+    ["旷野之息", "荒野之息", "薩爾達傳說 曠野之息", "曠野之息", "旷野之息 Switch 2", "The Legend of Zelda Breath of the Wild"]],
+  ["塞尔达传说 王国之泪", "/store/software/switch/70010000063714/fb30eab428df3fc993b41c76e20f72e4d76d49734d17d31996b5ab61c414b117",
+    ["王国之泪", "薩爾達傳說 王國之淚", "王國之淚", "The Legend of Zelda Tears of the Kingdom"]],
+  ["塞尔达传说 王国之泪", "/store/software/switch2/70010000096821/f20258999e8d852a496dad2961a87faf2b119488f97fb81442f378043e58b000",
+    ["王国之泪", "薩爾達傳說 王國之淚", "王國之淚", "王国之泪 Switch 2", "The Legend of Zelda Tears of the Kingdom"]],
+  ["塞尔达传说 智慧的再现", "/store/software/switch/70010000084618/e3a49cf14180cec09c515595fb7121b048a0f8327eae2d248909d0f0c64a9dc9",
+    ["智慧的再现", "薩爾達傳說 智慧的再現", "The Legend of Zelda Echoes of Wisdom"]],
+  ["超级马里奥 奥德赛", "/store/software/switch/70010000001130/c42553b4fd0312c31e70ec7468c6c9bccd739f340152925b9600631f2d29f8b5",
+    ["马里奥奥德赛", "超級瑪利歐 奧德賽", "Super Mario Odyssey"]],
+  ["马里奥赛车 8 豪华版", "/store/software/switch/70010000000153/de697f487a36d802dd9a5ff0341f717c8486221f2f1219b675af37aca63bc453",
+    ["马里奥赛车8", "马里奥赛车8豪华版", "Mario Kart 8 Deluxe"]],
+  ["超级马里奥兄弟 惊奇", "/store/software/switch/70010000068688/87e8aa5f1fdc950b88eae7d7c62ed185c8a6373c845090bbdb2e2cf039b38da1",
+    ["马里奥兄弟 惊奇", "超級瑪利歐兄弟 驚奇", "Super Mario Bros Wonder"]],
+  ["斯普拉遁 3", "/store/software/switch/70010000046395/94a4095cda06c4d85c637d1af451979f9933302b6b17174d97c45de7a68584a2",
+    ["喷射战士3", "斯普拉遁3", "Splatoon 3"]],
+  ["集合啦！动物森友会", "/store/software/switch/70010000027619/9989957eae3a6b545194c42fec2071675c34aadacd65e6b33fdfe7b3b6a86c3a",
+    ["动物森友会", "集合啦！動物森友會", "动森", "Animal Crossing New Horizons"]],
+  ["路易吉洋馆 3", "/store/software/switch/70010000001620/2b166fb3197dacfde1d939acd6a976b9fbe3b1a32c54f9f0d2c8d23efb22412d",
+    ["路易吉洋樓3", "Luigi’s Mansion 3", "Luigis Mansion 3"]],
+];

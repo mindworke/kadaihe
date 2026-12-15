@@ -647,7 +647,7 @@ const server = http.createServer(async (request, response) => {
       if (localStorage.getItem('kadaihe')) return;
       const items = [
         {id:'expensive',name:'山间列车',price:30000,date:'2026-11-18',status:'owned'},
-        {id:'cheap',name:'星野邮局',price:10000,date:'2026-11-10',status:'owned'},
+        {id:'cheap',name:'星野邮局',price:10000,date:'2026-11-10',status:'owned',condition:'数字版',cover:'sample2'},
         {id:'no-price',name:'雾岛物语',price:null,date:'2026-10-10',status:'owned'}
       ];
       const wishes = [
@@ -676,6 +676,25 @@ const server = http.createServer(async (request, response) => {
     await prefsPage.goto('http://127.0.0.1:' + server.address().port);
     assert.equal(await prefsPage.locator('h1').innerText(),'卡带柜');
     assert.deepEqual(await prefsPage.locator('.library-sections button').allTextContents(),['卡带柜','主机和配件仓']);
+    assert.deepEqual(await prefsPage.locator('.collection-types button').allTextContents(),['所有','仅实体卡带','仅数字版']);
+    assert.equal(await prefsPage.locator('.collection-types button[aria-pressed="true"]').innerText(),'所有');
+    await prefChoice('collection-type','digital');
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['星野邮局']);
+    assert.equal(await prefsPage.locator('.digital-tile-art img').count(),1);
+    await prefAction('search-toggle');
+    await prefsPage.locator('#library-search').fill('山间');
+    assert.equal(await prefsPage.locator('.cover-tile').count(),0);
+    await prefAction('search-toggle');
+    await prefChoice('collection-type','physical');
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['山间列车','雾岛物语']);
+    await prefChoice('collection-type','');
+    await prefAction('sort');
+    await prefChoice('apply-sort','physical-first');
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['山间列车','雾岛物语','星野邮局']);
+    await prefAction('sort');
+    await prefChoice('apply-sort','digital-first');
+    await prefsPage.reload();
+    assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['星野邮局','山间列车','雾岛物语']);
     await prefAction('sort');
     await prefChoice('apply-sort','ascending');
     assert.deepEqual(await prefsPage.locator('.cover-title').allTextContents(),['星野邮局','山间列车','雾岛物语']);
@@ -839,6 +858,40 @@ const server = http.createServer(async (request, response) => {
       ['rgb(169, 46, 35)','rgb(40, 100, 64)','rgb(40, 100, 64)']);
     assert.match(await statsPage.locator('.sold-summary-note').textContent(),/1 条记录待补价格/);
     assert.match(await statsPage.locator('.cover-tile').filter({hasText:'马里奥赛车 世界'}).locator('.sale-balance.gain').innerText(),/赚 34\.40 元/);
+
+    const digitalPage = await browser.newPage();
+    digitalPage.setDefaultTimeout(6000);
+    digitalPage.on('pageerror',error => errors.push(error.message));
+    await digitalPage.addInitScript(photo => {
+      window.coverDownloads = [];
+      window.Kadai = {
+        load: () => localStorage.getItem('kadaihe') || '{}',
+        save(value) { localStorage.setItem('kadaihe',value); return true; },
+        findCover() {},
+        downloadCover(request,image) {
+          window.coverDownloads.push(image);
+          setTimeout(() => window.nativeEvent('cover-downloaded',JSON.stringify({request,name:photo})),0);
+        },
+      };
+    },testPhoto.split('/').at(-1));
+    await digitalPage.goto('http://127.0.0.1:' + server.address().port);
+    const digitalAction = (action, selector='') => digitalPage.locator('[data-action="' + action + '"]' + selector).first().click();
+    await digitalAction('add');
+    await digitalAction('set-condition','[data-value="数字版"]');
+    await digitalPage.locator('[data-field="name"]').fill('旷野之息');
+    await digitalPage.waitForFunction(() => window.coverDownloads.length === 1);
+    assert.match(await digitalPage.locator('.cover-status').innerText(),/已添加商店主视觉 · Switch$/);
+    await digitalAction('set-platform','[data-value="ns2"]');
+    await digitalPage.waitForFunction(() => window.coverDownloads.length === 2);
+    assert.match(await digitalPage.locator('.cover-status').innerText(),/已添加商店主视觉 · Switch 2$/);
+    assert.deepEqual(await digitalPage.evaluate(() => window.coverDownloads.map(path => path.split('/')[3])),['switch','switch2']);
+    assert.equal(await digitalPage.evaluate(() => digitalCoverCandidates('马里奥赛车 8 豪华版 DLC 同捆','ns1').length),0);
+    await digitalPage.evaluate(() => window.nativeEvent('photo',JSON.stringify({slot:'cover',item:form.id,name:'sample4'})));
+    await digitalPage.locator('[data-field="name"]').fill('耀西不可思议的图鉴');
+    assert.equal(await digitalPage.locator('.cover-preview').getAttribute('src'),'sample4.jpg');
+    await digitalAction('save-item');
+    assert.equal(await digitalPage.locator('.digital-artwork img').getAttribute('src'),'sample4.jpg');
+    assert.equal(await digitalPage.evaluate(() => window.coverDownloads.length),2);
 
     assert.deepEqual(errors,[]);
     console.log('Passed existing app regressions, shipping and totals, loan deletion, CSV compatibility, wish sorting and reopen persistence.');

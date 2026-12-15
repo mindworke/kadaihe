@@ -49,7 +49,9 @@ function id() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
 }
-const collectionOrders = [['new','最近入手'],['ascending','价格从低到高'],['descending','价格从高到低'],['name','游戏名']];
+const collectionOrders = [['new','最近入手'],['ascending','价格从低到高'],['descending','价格从高到低'],['name','游戏名'],
+  ['physical-first','实体卡带优先'],['digital-first','数字版优先']];
+const collectionTypes = [['','所有'],['physical','仅实体卡带'],['digital','仅数字版']];
 const wishOrders = [['old','最早添加'],['new','最近添加'],['ascending','目标价从低到高'],['descending','目标价从高到低'],['name','游戏名']];
 const sortMenus = {
   sort:{preference:'collectionSort',choices:collectionOrders,title:'收藏排序',apply:'apply-sort'},
@@ -228,8 +230,9 @@ function spending(purchases) {
   return {cost,borrowed,lent,sold,total:cost + borrowed - lent - sold};
 }
 function collectionKey(item) {
-  return JSON.stringify([lower(gameTitle(item.name)),platformOf(item),item.region || '']);
+  return JSON.stringify([lower(gameTitle(item.name)),platformOf(item),item.region || '',collectionType(item)]);
 }
+function collectionType(item) { return item.condition === '数字版' ? 'digital' : 'physical'; }
 function nextCollectionNumber() {
   return Math.max(1,state.nextNumber || 1,...state.items.map(item => (item.number || 0) + 1));
 }
@@ -264,8 +267,11 @@ function imageUrl(name) {
 function libraryCoverPath(item) {
   return item?.cover && /^\/covers\/switch2?\/[A-Za-z0-9_-]+\.png$/.test(item.coverSource || '') ? item.coverSource : '';
 }
+function digitalCoverPath(item) {
+  return item?.cover && /^\/store\/software\/switch2?\/\d{14}\/[a-f0-9]{64}$/.test(item.coverSource || '') ? item.coverSource : '';
+}
 function coverFields(item) {
-  return {cover:item?.cover || '',coverSource:libraryCoverPath(item) || undefined};
+  return {cover:item?.cover || '',coverSource:libraryCoverPath(item) || digitalCoverPath(item) || undefined};
 }
 const tones = ['fern', 'rust', 'iris', 'sea', 'sand'];
 function tone(name) {
@@ -328,6 +334,10 @@ function fitDigitalArtwork(cover) {
     cover.closest('.digital-artwork').hidden = true;
     return;
   }
+  if (!cover.dataset.coverPlatform && cover.naturalWidth / cover.naturalHeight >= 1.4) {
+    cover.parentElement.classList.add('landscape');
+    return;
+  }
   let {left,right} = coverSideBounds(cover);
   let top = 0, bottom = 1;
   const libraryPlatform = cover.dataset.coverPlatform;
@@ -358,7 +368,8 @@ function tags(item) {
 function grid(items, showSaleBalance = false) {
   return '<div class="cover-grid">' + items.map(item => {
     const balance = showSaleBalance ? saleBalance(item) : null;
-    return button('<span class="cover-top">' + art(item) +
+    const horizontal = collectionType(item) === 'digital' && !libraryCoverPath(item);
+    return button('<span class="cover-top">' + art(item, horizontal ? 'digital-tile-art' : '') +
       (platformOf(item) === 'ns2' ? '<span class="tag platform-tag">NS2</span>' : '') +
       tags(item) + '</span><span class="cover-title">' + e(item.name) + '</span>' +
       (balance ? '<span class="sale-balance ' + balance.tone + '">' + e(balance.label) + '</span>' : ''),
@@ -407,12 +418,15 @@ function platformField(platform) {
 function overallDemo() {
   return liveState ? '<div class="demo-banner"><span>示例收藏</span>' + button('退出示例', 'demo-off', 'text-btn') + '</div>' : '';
 }
-function filterCount() { return Object.values(filters).filter(Boolean).length; }
+function filterCount() { return Object.keys(filters).filter(key => key !== 'type' && filters[key]).length; }
+function recentPurchase(a,b) {
+  return String(b.date || '').localeCompare(String(a.date || '')) || (b.number || 0) - (a.number || 0);
+}
 function collectionGrid() {
   const lentIds = new Set(loansFor('out').filter(loan => !loan.returned).map(loan => loan.itemId));
   const items = owned().filter(item => {
     const progress = Number(item.progress) || 0;
-    const attributes = {platform:platformOf(item), region:item.region, condition:item.condition, location:item.location,
+    const attributes = {type:collectionType(item), platform:platformOf(item), region:item.region, condition:item.condition, location:item.location,
       progress:progress >= 100 ? 'finished' : progress > 0 ? 'playing' : 'new',
       availability:lentIds.has(item.id) ? 'lent' : 'here'};
     return Object.entries(filters).every(([key,value]) => !value || attributes[key] === value) &&
@@ -425,10 +439,14 @@ function collectionGrid() {
     if (sort === 'ascending') return (a.price ?? Infinity) - (b.price ?? Infinity) || (b.number || 0) - (a.number || 0);
     if (sort === 'descending') return (b.price ?? -1) - (a.price ?? -1) || (b.number || 0) - (a.number || 0);
     if (sort === 'name') return a.name.localeCompare(b.name, 'zh-CN');
-    return String(b.date || '').localeCompare(String(a.date || '')) || (b.number || 0) - (a.number || 0);
+    if (sort === 'physical-first' || sort === 'digital-first') {
+      const first = sort === 'physical-first' ? 'physical' : 'digital';
+      return Number(collectionType(b) === first) - Number(collectionType(a) === first) || recentPurchase(a,b);
+    }
+    return recentPurchase(a,b);
   });
   if (items.length) return grid(items);
-  if (query || filterCount()) return empty('search','没找到卡带','试试其他游戏名或筛选条件');
+  if (query || filters.type || filterCount()) return empty('search','没找到卡带','试试其他游戏名或筛选条件');
   return empty('cartridge','收藏库还是空的','扫描包装条码，或输入游戏名录入。',
     button('录入第一张', 'add', 'primary') + button('查看示例', 'demo', 'secondary'));
 }
@@ -445,8 +463,12 @@ function library() {
         iconButton('close', '清空搜索', 'search-clear') + '</label>' : '') +
     '<div class="metrics">' + metrics.map(([name, value]) =>
       '<div><span>' + name + '</span><strong>' + value + '</strong></div>').join('') + '</div>' +
-    '<div class="filters">' + button((count ? '筛选 · ' + count : '筛选') + icon('down', 17),
-      'filter','secondary filter-btn') + iconButton('sort', '排序', 'sort') + '</div>' +
+    '<div class="filters collection-filters">' + button((count ? '筛选 · ' + count : '筛选') + icon('down', 17),
+      'filter','secondary filter-btn') + '<div class="collection-types" role="group" aria-label="收藏类别">' +
+      collectionTypes.map(([value,label]) => {
+        const selected = (filters.type || '') === value;
+        return button(label,'collection-type',selected ? 'active' : '',dataAttr('value',value) + ' aria-pressed="' + selected + '"');
+      }).join('') + '</div>' + iconButton('sort', '排序', 'sort') + '</div>' +
     '<div id="library-items">' + collectionGrid() + '</div></div></main>' +
     button(icon('plus', 29), 'add', 'fab', 'aria-label="录入卡带"') + navigation();
 }
@@ -573,18 +595,27 @@ function activeCoverDraft() {
 }
 function coverTitle(draft) { return gameTitle(draft.name ?? draft.game).trim(); }
 function coverPlatform(candidate) { return candidate.platform === 'switch2' ? 'ns2' : 'ns1'; }
+function digitalCoverCandidates(title, platform) {
+  const key = suggestionKey(title);
+  return digitalArtworkCatalog.flatMap(([name,image,aliases]) => {
+    const candidate = {title:name,image,platform:image.split('/')[3],digital:true,edition:'商店主视觉'};
+    return coverPlatform(candidate) === platform && [name,...aliases].some(alias => suggestionKey(alias) === key)
+      ? [candidate] : [];
+  });
+}
 function coverPanel(draft, manualAction) {
   const cover = imageUrl(draft.cover);
   const state = coverRequest?.draft === draft ? coverRequest : null;
   const candidates = state?.phase === 'choose' ? state.candidates : [];
   const waiting = state?.phase === 'search' || state?.phase === 'download';
+  const digital = draft.condition === '数字版';
   const canRefresh = coverLibraryAvailable && libraryCoverPath(draft) && typeof native?.refreshCurrentCover === 'function';
   return '<div class="cover-actions">' + button('<span>封面照片</span><span class="row-right">' +
     (cover ? '<span class="cover-preview-frame' + (libraryCoverPath(draft) ? ' library-cover' : '') +
       '"><img class="cover-preview" src="' + e(cover) + '" alt="已选封面"></span>手动更换' : '拍照或选图') +
     icon('right',18) + '</span>', manualAction, 'field action-row') +
-    (canRefresh ? button('刷新当前封面','refresh-current-cover','text-btn cover-action', waiting ? 'disabled' : '') : '') +
-    (coverLibraryAvailable ? button(canRefresh ? '查找其他日版封面' : '查找日版封面',
+    (canRefresh && !digital ? button('刷新当前封面','refresh-current-cover','text-btn cover-action', waiting ? 'disabled' : '') : '') +
+    (coverLibraryAvailable ? button(digital ? '查找商店主视觉' : canRefresh ? '查找其他日版封面' : '查找日版封面',
       'find-cover', 'text-btn cover-action', waiting ? 'disabled' : '') : '') +
     (waiting ? button('跳过','skip-cover','text-btn cover-action') : '') + '</div>' +
     (state?.message ? '<p class="cover-status' + (state.phase === 'error' ? ' cover-error' : '') +
@@ -623,28 +654,33 @@ function findCover(explicit = false) {
     if (explicit) notify('请先输入游戏名称');
     return;
   }
-  if (!coverLibraryAvailable || (!explicit && draft.cover)) return;
-  const search = {draft, request:id(), title, refresh:explicit, phase:'search', message:'正在匹配日版封面…'};
+  const digital = draft.condition === '数字版';
+  if (!coverLibraryAvailable || (!explicit && draft.cover && (!digital || !libraryCoverPath(draft)))) return;
+  const search = {draft, request:id(), title, refresh:explicit, digital, phase:'search',
+    message:digital ? '正在匹配商店主视觉…' : '正在匹配日版封面…'};
   coverRequest = search;
   refreshCoverPanel(draft);
   coverTimer = setTimeout(() => {
-    if (coverRequest === search && activeCoverDraft() === draft) native.findCover(search.request, title, search.refresh);
+    if (coverRequest !== search || activeCoverDraft() !== draft) return;
+    if (digital) {
+      acceptCoverEvent('cover-found',{request:search.request,candidates:digitalCoverCandidates(title,draft.platform)});
+    } else native.findCover(search.request, title, search.refresh);
   }, explicit ? 0 : 650);
 }
-function coverTitleChanged(draft, previous) {
-  if (coverTitle(draft) === previous) return;
-  if (draft.autoCover) {
-    draft.cover = '';
-    draft.coverSource = undefined;
-    draft.autoCover = false;
-  }
+function clearCoverSelection(draft) {
+  Object.assign(draft,{cover:'',coverSource:undefined,autoCover:false});
+}
+function coverTitleChanged(draft, previous, previousPlatform = draft.platform) {
+  if (coverTitle(draft) === previous && (draft.condition !== '数字版' || draft.platform === previousPlatform)) return;
+  if (draft.autoCover || digitalCoverPath(draft)) clearCoverSelection(draft);
   findCover();
   refreshCoverPanel(draft);
 }
 function downloadCover(candidate) {
   if (!candidate || !coverRequest) return;
   const draft = coverRequest.draft;
-  coverRequest = {...coverRequest, request:id(), candidate, phase:'download', message:'正在下载日版封面…'};
+  coverRequest = {...coverRequest, request:id(), candidate, phase:'download',
+    message:candidate.digital ? '正在下载商店主视觉…' : '正在下载日版封面…'};
   refreshCoverPanel(draft);
   native.downloadCover(coverRequest.request, candidate.image, coverRequest.refresh);
 }
@@ -680,16 +716,23 @@ function acceptCoverEvent(type, payload) {
     if (request.candidates.length === 1 && !first.suggested) return downloadCover(first);
     if (request.candidates.length) {
       request.phase = 'choose';
-      request.message = first.suggested ? '找到名称相近的日版封面，请选择。' : '找到多个日版封面，请选择平台和版本。';
+      request.message = request.digital ? '找到多个商店封面，请选择。' :
+        first.suggested ? '找到名称相近的日版封面，请选择。' : '找到多个日版封面，请选择平台和版本。';
     } else {
       request.phase = 'empty';
-      request.message = '没找到匹配的日版封面，可手动选图。';
+      request.message = request.digital ? '没找到该版本的商店主视觉，可手动选图。' : '没找到匹配的日版封面，可手动选图。';
     }
   } else if (type === 'cover-downloaded') {
     draft.cover = payload.name;
     draft.coverSource = request.candidate.image;
     draft.autoCover = true;
     request.phase = 'done';
+    if (request.digital) {
+      request.message = '已添加商店主视觉 · ' + platforms[draft.platform];
+      document.querySelector('#suggestions').innerHTML = resultList();
+      refreshCoverPanel(draft);
+      return;
+    }
     if (request.refreshCurrent) {
       request.message = '当前封面已刷新，保存后生效。';
       if (!modal) document.querySelector('#suggestions').innerHTML = resultList();
@@ -721,7 +764,8 @@ function acceptCoverEvent(type, payload) {
     request.message = '已添加日版封面 · ' + platforms[platform] + (request.candidate.keyCard ? ' · 游戏钥匙卡' : '');
   } else {
     request.phase = 'error';
-    request.message = coverErrorMessage(payload.code);
+    request.message = request.digital && ['network','site','missing'].includes(payload.code) ?
+      '商店主视觉下载失败，可重试或手动选图。' : coverErrorMessage(payload.code);
   }
   refreshCoverPanel(draft);
 }
@@ -744,13 +788,13 @@ function editScreen() {
     coverField(form, 'form-cover') +
     '<h2 class="form-title">这张属于</h2><div class="panel form-panel">' +
     platformChoices(form.platform) +
+    chips('状态', conditions, form.condition, 'set-condition') +
     chips('区域', regions, form.region, 'set-region') +
     field(form.fromWish ? '实际入手价' : '价格', 'priceText', form.priceText,
       {placeholder:'可稍后填写', inputmode:'decimal', maximum:10}) +
     field('收纳位置', 'location', form.location, {placeholder:'如 客厅 A 盒', maximum:80}) +
     '</div>' +
     (more ? '<div class="panel form-panel more-fields">' +
-      chips('状态', conditions, form.condition, 'set-condition') +
       '<label class="field"><span>成色</span><select data-field="quality" aria-label="成色">' +
       [''].concat(qualities).map(value => '<option value="' + e(value) + '"' + (value === form.quality ? ' selected' : '') + '>' +
         e(value || '未填写') + '</option>').join('') + '</select></label>' +
@@ -1121,7 +1165,7 @@ function modalContents() {
         button('应用筛选','apply-filter','primary full') + button('清除筛选','clear-filter','secondary full');
       break;
     case 'duplicate':
-      html = '<p class="inset">收藏库已有同名、同平台、同区域的卡带。</p>' +
+      html = '<p class="inset">收藏库已有同名、同平台、同区域且同类别的记录。</p>' +
         values.items.slice(0,5).map(item => row('#' + String(item.number || 1).padStart(3,'0'),
           [item.name,item.condition,item.location].filter(Boolean).join(' · '))).join('') +
         (values.items.length > 5 ? '<p class="muted inset">另有 ' + (values.items.length - 5) + ' 张同款</p>' : '') +
@@ -1163,7 +1207,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.16</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.17</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1959,6 +2003,10 @@ app.addEventListener('click', event => {
     case 'search-clear':
       query = ''; render(true); document.querySelector('#library-search')?.focus(); break;
     case 'filter': showModal('filter','筛选收藏',{...filters}); break;
+    case 'collection-type':
+      filters.type = value;
+      render();
+      break;
     case 'sort':
     case 'wish-sort':
     case 'accessory-sort':
@@ -2044,24 +2092,38 @@ app.addEventListener('click', event => {
     }
     case 'select-title': {
       const previous = coverTitle(form);
+      const previousPlatform = form.platform;
       document.activeElement?.blur();
       form.name = control.dataset.name; form.series = control.dataset.series;
       form.platform = control.dataset.platform;
       form.selected = true; render(true);
-      coverTitleChanged(form, previous);
+      coverTitleChanged(form, previous, previousPlatform);
       break;
     }
     case 'clear-title':
       cancelCover(form);
-      if (form.autoCover) { form.cover = ''; form.coverSource = undefined; form.autoCover = false; }
+      if (form.autoCover || digitalCoverPath(form)) clearCoverSelection(form);
       form.name = ''; form.selected = false;
       render(true); document.querySelector('[data-field="name"]').focus(); break;
-    case 'set-platform':
+    case 'set-platform': {
+      const previousPlatform = form.platform;
       setChip('platform',value);
+      coverTitleChanged(form,coverTitle(form),previousPlatform);
       document.querySelector('#suggestions').innerHTML = resultList();
       break;
+    }
     case 'set-region': setChip('region',value); break;
-    case 'set-condition': setChip('condition',value); break;
+    case 'set-condition': {
+      const previousType = collectionType(form);
+      setChip('condition',value);
+      if (collectionType(form) !== previousType) {
+        if (previousType === 'digital' && digitalCoverPath(form)) clearCoverSelection(form);
+        findCover();
+        document.querySelector('#suggestions').innerHTML = resultList();
+        refreshCoverPanel(form);
+      }
+      break;
+    }
     case 'save-item': finishRecord(); break;
     case 'save-duplicate': finishRecord(true); break;
     case 'delete-item': confirmItemDeletion(item); break;

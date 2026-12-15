@@ -1,6 +1,6 @@
 # 卡带盒 Kadaihe
 
-卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.16 完整源码。
+卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.17 完整源码。
 
 ## 界面预览
 
@@ -10,7 +10,7 @@
 
 ## 主要功能
 
-- **卡带柜**支持扫码、中文游戏名联想、日版封面下载、手动选图、实拍留存、排序和筛选。
+- **卡带柜**支持扫码、中文游戏名联想、日版封面下载、手动选图和实拍留存。可快捷显示实体卡带或数字版，并按类别排序。
 
 - **主机和配件仓**记录主机、手柄、存储卡和其他配件的购入信息，支持分类、排序和投入统计。
 
@@ -39,6 +39,8 @@ App 联网后可从公开封面库查找和下载日版封面。[打开公开封
 1. 新增或编辑卡带时，输入游戏的中文名。有明确匹配时，App 会自动下载封面。看到好几个结果，就选你手上那一版，比如 Switch 2 普通版或游戏钥匙卡。
 2. 没找到合适的图，可以点「查找日版封面」再试，也可以拍照或从相册换一张。
 
+状态选为「数字版」时，App 会按游戏名和平台匹配美区任天堂商店主视觉。首批目录包含 13 个游戏版本。匹配到的横图会下载到本地，也可以从相册换图。已有的数字版记录可在编辑页补图。
+
 ## 源码结构
 
 - `app/java` 存放安卓入口、扫码、备份、通知和封面库接口。
@@ -58,7 +60,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 bash build.sh
 ```
 
-脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.16-debug.apk`。覆盖已有正式安装需要使用该安装包原来的签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。
+脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.17-debug.apk`。覆盖已有正式安装需要使用该安装包原来的签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。
 
 使用 Node.js 20 或以上运行界面回归测试。
 
