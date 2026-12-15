@@ -357,7 +357,7 @@ public final class MainActivity extends Activity {
                 if (camera) {
                     File capture = new File(getCacheDir(), "capture.jpg");
                     capture.delete();
-                    Uri uri = CaptureProvider.URI;
+                    Uri uri = CaptureProvider.captureUri(MainActivity.this);
                     Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                     intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
                     intent.setClipData(ClipData.newRawUri("photo", uri));
@@ -429,8 +429,9 @@ public final class MainActivity extends Activity {
                 return;
             }
             Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.putExtra(MediaStore.EXTRA_OUTPUT, CaptureProvider.URI);
-            intent.setClipData(ClipData.newRawUri("photo", CaptureProvider.URI));
+            Uri uri = CaptureProvider.captureUri(this);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            intent.setClipData(ClipData.newRawUri("photo", uri));
             intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             launch(intent, TAKE, "手机上没有可用的相机");
         }

@@ -1,6 +1,6 @@
 # 卡带盒 Kadaihe
 
-卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.17 完整源码。
+卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.18 完整源码。
 
 ## 界面预览
 
@@ -60,7 +60,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 bash build.sh
 ```
 
-脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.17-debug.apk`。覆盖已有正式安装需要使用该安装包原来的签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。
+脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.18-debug.apk`。覆盖安装需要使用原 APK 的包名和签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。覆盖 2.6.17 并存版时，设置 `KADAIBOX_APPLICATION_ID=cn.kadai.box.preview` 并使用该安装包的原签名密钥。
 
 使用 Node.js 20 或以上运行界面回归测试。
 

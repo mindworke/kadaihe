@@ -50,8 +50,18 @@ ecj=build/dependencies/ecj-3.38.0.jar
 zxing=build/dependencies/zxing-core-3.5.3.jar
 
 mkdir -p "$work/gen" "$work/classes" "$work/dex"
+manifest_args=(--manifest app/AndroidManifest.xml)
+case "${KADAIBOX_APPLICATION_ID:-cn.kadai.box}" in
+  cn.kadai.box) ;;
+  cn.kadai.box.preview)
+    manifest="$work/AndroidManifest.xml"
+    sed 's/authorities="cn\.kadai\.box\.capture"/authorities="cn.kadai.box.preview.capture"/' app/AndroidManifest.xml > "$manifest"
+    manifest_args=(--manifest "$manifest" --rename-manifest-package cn.kadai.box.preview)
+    ;;
+  *) printf '%s\n' '不支持的卡带盒应用包名。' >&2; exit 1 ;;
+esac
 "$tools/aapt2" compile --dir app/res -o "$work/resources.zip"
-"$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml --java "$work/gen" \
+"$tools/aapt2" link -I "$platform" "${manifest_args[@]}" --java "$work/gen" \
   -A app/assets -o "$work/unaligned.apk" "$work/resources.zip"
 
 mapfile -t sources < <(find app/java "$work/gen" -name '*.java' | LC_ALL=C sort)
