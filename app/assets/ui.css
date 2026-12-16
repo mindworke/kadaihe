@@ -46,7 +46,7 @@ h2 { font-size: 17px; font-weight: 740; }
 .view { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .view::-webkit-scrollbar { display: none; }
 .content { padding: 2px 17px 20px; display: flex; flex-direction: column; gap: 13px; }
-.library-view .content { padding-bottom: 128px; }
+.library-view .content { padding-bottom: 78px; }
 .layout-view .content { padding-bottom: 70px; }
 .metrics { display: grid; grid-template-columns: 1.17fr 1fr 1fr; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 0; }
 .metrics div { display: grid; gap: 2px; place-items: center; text-align: center; padding: 1px 5px; min-width: 0; }
@@ -153,9 +153,9 @@ h2 { font-size: 17px; font-weight: 740; }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; font-weight: 630; color: var(--muted); padding: 4px; border-radius: 12px; }
 .tabbar button.selected { color: var(--accent-2); font-weight: 800; }
 .tabbar-with-controls { flex: none; position: relative; }
-.floating-controls { position: absolute; right: 17px; bottom: calc(100% + 13px); z-index: 4; display: grid; justify-items: end; gap: 8px; }
-.floating-controls .fab { position: static; width: 51px; height: 51px; border-radius: 16px; }
-.layout-switch { position: relative; }
+.floating-controls { position: absolute; inset-inline: 17px; bottom: calc(100% + 13px); z-index: 4; }
+.floating-controls .fab { right: 0; bottom: 0; width: 51px; height: 51px; border-radius: 16px; }
+.layout-switch { position: absolute; left: 0; bottom: 0; }
 .layout-trigger {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px;
   min-width: 56px; min-height: 44px; border: 1px solid #dcd0c6; border-radius: 12px;
@@ -163,7 +163,7 @@ h2 { font-size: 17px; font-weight: 740; }
 }
 .layout-trigger[aria-expanded="true"] { border-color: #ca574b; color: var(--accent-2); background: #fff7f4; }
 .layout-options {
-  position: absolute; right: 0; bottom: calc(100% + 7px); z-index: 5; width: 132px; padding: 4px;
+  position: absolute; left: 0; bottom: calc(100% + 7px); z-index: 5; width: 132px; padding: 4px;
   border: 1px solid #e6d9cd; border-radius: 12px; background: var(--panel); box-shadow: 0 5px 16px #38281937;
 }
 .layout-options button {
