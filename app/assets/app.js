@@ -991,6 +991,7 @@ function statistics() {
 }
 function loanTile(loan, historical = false, linkPerson = true) {
   const borrowing = loan.direction === 'in';
+  const upcoming = borrowing && loan.start > today();
   const item = itemBy(loan.itemId) || {name:loan.game || '卡带', platform:loan.platform, ...coverFields(loan)};
   const days = daysFromNow(loan.due);
   const due = days < 0 ? '逾期 ' + -days + ' 天' : days === 0 ? '今天应还' : '剩余 ' + days + ' 天';
@@ -999,13 +1000,13 @@ function loanTile(loan, historical = false, linkPerson = true) {
   const personLine = linkPerson && loan.person ?
     button(person + icon('right',14),'person-loans','loan-person',dataAttr('value',personKey(loan.person))) :
     '<div class="muted">' + person + '</div>';
-  const returnAction = historical ? '' : itemAction('登记归还','return',loan,'text-btn return-btn');
+  const returnAction = historical || upcoming ? '' : itemAction('登记归还','return',loan,'text-btn return-btn');
   return '<article class="panel loan-card">' + art(item, 'loan-art') + '<div class="loan-copy">' +
     '<h2>' + e(item.name) + '</h2>' + personLine +
     (linkPerson && !borrowing ? '' : '<div class="muted">' + (borrowing ? '借入 ' : '借出 ') +
       e(dateLabel(loan.start)) + '</div>') +
     (historical ? '<div class="muted">' + (borrowing ? '已归还对方 ' : '对方已归还 ') + e(dateLabel(loan.returned)) + '</div>' :
-      '<span class="badge ' + (days <= 0 ? 'urgent' : '') + '">' + due + '</span>' +
+      '<span class="badge ' + (!upcoming && days <= 0 ? 'urgent' : '') + '">' + (upcoming ? '待借入' : due) + '</span>' +
       '<div class="muted">应还 ' + e(borrowing ? dateLabel(loan.due) : fmtShort(loan.due)) + '</div>') +
     itemAction('租金 ' + (Number.isInteger(loan.rent) ? price(loan.rent) : '未填写') +
       icon('right',14), 'edit-rent', loan, 'loan-rent') +
@@ -1207,7 +1208,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.18</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.19</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1765,7 +1766,7 @@ function saveLoan(values) {
   if (values.loanId && !existing) return notify('这条借还记录已移除');
   const item = itemBy(values.itemId);
   if (!person) return notify('请输入对方的称呼');
-  if (!values.start || values.start > today()) return notify('请选择有效的借用日期');
+  if (!values.start || (!borrowing && values.start > today())) return notify('请选择有效的借用日期');
   if (!values.due || values.due < values.start) return notify('应还日期应在借用日期当天或之后');
   const returned = values.returned || '';
   if (existing?.returned && (!returned || returned < values.start || returned > today()))
