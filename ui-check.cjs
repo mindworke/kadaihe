@@ -816,7 +816,9 @@ const server = http.createServer(async (request, response) => {
     const statsPage = await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
     statsPage.setDefaultTimeout(6000);
     statsPage.on('pageerror',error => errors.push(error.message));
-    await statsPage.addInitScript(() => localStorage.setItem('kadaihe',JSON.stringify({version:1,items:[
+    await statsPage.addInitScript(() => {
+      if (localStorage.getItem('kadaihe')) return;
+      localStorage.setItem('kadaihe',JSON.stringify({version:1,items:[
       {id:'kart',name:'马力欧卡丁车8 豪华版',series:'马力欧卡丁车',platform:'ns1',status:'owned'},
       {id:'kart-copy',name:'马里奥赛车8',platform:'ns1',status:'owned'},
       {id:'unknown',name:'独立游戏',platform:'ns1',status:'owned'},
@@ -824,7 +826,8 @@ const server = http.createServer(async (request, response) => {
       {id:'loss',name:'另一张卡带',status:'sold',price:29990,salePrice:10000,saleShipping:500,saleFeeRate:60},
       {id:'missing',name:'购入价缺失',status:'sold',salePrice:15000}
     ],targets:{'马力欧卡丁车':4},wishes:[{id:'wish',name:'超级马力欧 奥德赛'}],
-    loans:[{id:'loan',game:'马力欧卡丁车 世界',direction:'in',person:'小林'}]})));
+      loans:[{id:'loan',game:'马力欧卡丁车 世界',direction:'in',person:'小林'}]}));
+    });
     await statsPage.goto('http://127.0.0.1:' + server.address().port);
     const statsAction = (name,selector='') => statsPage.locator('button[data-action="' + name + '"]' + selector).first().click();
     await statsAction('search-toggle');
@@ -868,6 +871,41 @@ const server = http.createServer(async (request, response) => {
       ['rgb(169, 46, 35)','rgb(40, 100, 64)','rgb(40, 100, 64)']);
     assert.match(await statsPage.locator('.sold-summary-note').textContent(),/1 条记录待补价格/);
     assert.match(await statsPage.locator('.cover-tile').filter({hasText:'马里奥赛车 世界'}).locator('.sale-balance.gain').innerText(),/赚 34\.40 元/);
+
+    const displayedColumns = () => statsPage.locator('.card-grid').evaluate(grid =>
+      getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+    const selectColumns = async columns => {
+      await statsAction('toggle-layout');
+      assert.deepEqual(await statsPage.locator('#layout-options button').allInnerTexts(),['单栏','双列','三列']);
+      await statsAction('select-layout','[data-value="' + columns + '"]');
+      assert.equal(await displayedColumns(),columns);
+      assert.equal(await statsPage.locator('.layout-trigger').getAttribute('aria-expanded'),'false');
+    };
+    assert.equal(await displayedColumns(),3);
+    await selectColumns(1);
+    assert.match(await statsPage.locator('.cover-list-description').first().innerText(),/Switch 2.*赚 34\.40 元/s);
+    await selectColumns(2);
+    await statsAction('tab','[data-page="wishes"]');
+    assert.equal(await displayedColumns(),1);
+    await selectColumns(2);
+    await selectColumns(3);
+    assert.ok(await statsPage.getByRole('button',{name:'已购入'}).isVisible());
+    assert.ok(await statsPage.getByRole('button',{name:'已借入'}).isVisible());
+    await statsAction('tab','[data-page="library"]');
+    assert.equal(await displayedColumns(),3);
+    await selectColumns(2);
+    await selectColumns(1);
+    await statsAction('toggle-layout');
+    await statsPage.keyboard.press('Escape');
+    assert.equal(await statsPage.locator('.layout-trigger').getAttribute('aria-expanded'),'false');
+    await statsPage.reload();
+    assert.equal(await displayedColumns(),1);
+    await statsAction('tab','[data-page="wishes"]');
+    assert.equal(await displayedColumns(),3);
+    await statsAction('tab','[data-page="flow"]');
+    assert.equal(await displayedColumns(),2);
+    await statsAction('flow-mode','[data-value="in"]');
+    assert.equal(await statsPage.locator('.layout-trigger').count(),0);
 
     const digitalPage = await browser.newPage();
     digitalPage.setDefaultTimeout(6000);

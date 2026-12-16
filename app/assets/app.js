@@ -59,7 +59,10 @@ const sortMenus = {
   'accessory-sort':{preference:'accessorySort',choices:accessoryOrders,title:'主机和配件排序',apply:'apply-accessory-sort'}
 };
 const flowSections = [['in','借入'],['out','借出'],['sold','已售']];
-const defaultPreferences = {collectionSort:'new',wishSort:'old',accessorySort:'new',flowMode:'out',resumeFlow:false,librarySection:'games'};
+const layoutOptions = [[1,'单栏'],[2,'双列'],[3,'三列']];
+const defaultLayouts = {collectionLayout:3,wishLayout:1,soldLayout:3};
+const defaultPreferences = {collectionSort:'new',wishSort:'old',accessorySort:'new',flowMode:'out',resumeFlow:false,librarySection:'games',
+  ...defaultLayouts};
 
 function emptyState() {
   return {version:1,nextNumber:1,items:[],loans:[],wishes:[],accessories:[],reminders:false,targets:{},preferences:{...defaultPreferences}};
@@ -72,7 +75,9 @@ function shape(value) {
     accessorySort:accessoryOrders.some(([key]) => key === stored.accessorySort) ? stored.accessorySort : defaultPreferences.accessorySort,
     flowMode:flowSections.some(([key]) => key === stored.flowMode) ? stored.flowMode : defaultPreferences.flowMode,
     resumeFlow:stored.resumeFlow === true,
-    librarySection:stored.librarySection === 'accessories' ? 'accessories' : defaultPreferences.librarySection
+    librarySection:stored.librarySection === 'accessories' ? 'accessories' : defaultPreferences.librarySection,
+    ...Object.fromEntries(Object.entries(defaultLayouts).map(([key,fallback]) => [key,
+      layoutOptions.some(([columns]) => columns === stored[key]) ? stored[key] : fallback]))
   };
   return {...emptyState(), ...value, items:Array.isArray(value.items) ? value.items.map(item =>
     ({...item,name:gameTitle(item.name),series:gameTitle(item.series)})) : [],
@@ -252,12 +257,31 @@ function header(title, config = {}) {
   return '<header class="topbar ' + (config.back ? 'inner' : '') + '">' + leading +
     '<h1>' + e(title) + '</h1><div class="header-actions">' + (config.actions || '') + '</div></header>';
 }
-function navigation() {
-  return '<nav class="tabbar" aria-label="主导航">' + [
+function navigation(floating = '') {
+  const nav = '<nav class="tabbar" aria-label="主导航">' + [
     ['library', 'box', '收藏库'], ['stats', 'chart', '统计'], ['wishes', 'heart', '心愿单'],
     ['flow', 'transfer', '流转收藏库']
   ].map(([route, symbol, name]) => button(icon(symbol, 24) + '<span>' + name + '</span>', 'tab',
     page === route ? 'selected' : '', dataAttr('page', route) + (page === route ? ' aria-current="page"' : ''))).join('') + '</nav>';
+  return floating ? '<div class="tabbar-with-controls"><div class="floating-controls">' + floating + '</div>' + nav + '</div>' : nav;
+}
+function layoutIcon(columns, size) {
+  const width = (16 - (columns - 1) * 2) / columns;
+  const bars = Array.from({length:columns},(_,index) => '<rect x="' + (4 + index * (width + 2)) +
+    '" y="5" width="' + width + '" height="14" rx="1"/>').join('');
+  return '<svg aria-hidden="true" width="' + size + '" height="' + size +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">' + bars + '</svg>';
+}
+function layoutSwitch(preference) {
+  const current = state.preferences[preference];
+  const label = layoutOptions.find(([columns]) => columns === current)[1];
+  return '<div class="layout-switch" ' + dataAttr('preference',preference) + '>' +
+    button(layoutIcon(current,18) + '<span>' + label + '</span>','toggle-layout','layout-trigger',
+      'aria-label="显示方式，当前' + label + '" aria-controls="layout-options" aria-expanded="false"') +
+    '<div id="layout-options" class="layout-options" role="group" aria-label="显示方式" hidden>' +
+    layoutOptions.map(([columns,name]) => button(layoutIcon(columns,19) + '<span>' + name + '</span>' +
+      (columns === current ? icon('check',15) : ''),'select-layout','',
+      dataAttr('value',columns) + ' aria-pressed="' + (columns === current) + '"')).join('') + '</div></div>';
 }
 function imageUrl(name) {
   if (/^sample[1-4]$/.test(name || '')) return name + '.jpg';
@@ -365,15 +389,19 @@ function tags(item) {
     (item.condition ? '<span class="tag condition' + (item.condition === '数字版' ? ' digital' : '') +
       '">' + e(item.condition) + '</span>' : '');
 }
-function grid(items, showSaleBalance = false) {
-  return '<div class="cover-grid">' + items.map(item => {
+function grid(items, columns, showSaleBalance = false) {
+  return '<div class="cover-grid card-grid columns-' + columns + '">' + items.map(item => {
     const balance = showSaleBalance ? saleBalance(item) : null;
     const horizontal = collectionType(item) === 'digital' && !libraryCoverPath(item);
-    return button('<span class="cover-top">' + art(item, horizontal ? 'digital-tile-art' : '') +
-      (platformOf(item) === 'ns2' ? '<span class="tag platform-tag">NS2</span>' : '') +
-      tags(item) + '</span><span class="cover-title">' + e(item.name) + '</span>' +
-      (balance ? '<span class="sale-balance ' + balance.tone + '">' + e(balance.label) + '</span>' : ''),
-      'detail', 'cover-tile', coverMenuAttrs('item', item));
+    const cover = '<span class="cover-top">' + art(item, horizontal ? 'digital-tile-art' : '') +
+      (columns === 1 ? '' : (platformOf(item) === 'ns2' ? '<span class="tag platform-tag">NS2</span>' : '') + tags(item)) + '</span>';
+    const title = '<span class="cover-title">' + e(item.name) + '</span>';
+    const sale = balance ? '<span class="sale-balance ' + balance.tone + '">' + e(balance.label) + '</span>' : '';
+    if (columns !== 1) return button(cover + title + sale,'detail','cover-tile',coverMenuAttrs('item',item));
+    const version = [platforms[platformOf(item)],item.region && item.region + '版',item.condition].filter(Boolean).join(' · ');
+    const info = '<span class="cover-list-description">' + title + '<small>' + e(version) + '</small>' +
+      (balance ? sale : '<small>购入 ' + price(item.price) + '</small>') + '</span>';
+    return button(cover + info,'detail','cover-tile',coverMenuAttrs('item',item));
   }).join('') + '</div>';
 }
 function empty(symbol, text, sub = '', actions = '') {
@@ -445,7 +473,7 @@ function collectionGrid() {
     }
     return recentPurchase(a,b);
   });
-  if (items.length) return grid(items);
+  if (items.length) return grid(items,state.preferences.collectionLayout);
   if (query || filters.type || filterCount()) return empty('search','没找到卡带','试试其他游戏名或筛选条件');
   return empty('cartridge','收藏库还是空的','扫描包装条码，或输入游戏名录入。',
     button('录入第一张', 'add', 'primary') + button('查看示例', 'demo', 'secondary'));
@@ -470,7 +498,7 @@ function library() {
         return button(label,'collection-type',selected ? 'active' : '',dataAttr('value',value) + ' aria-pressed="' + selected + '"');
       }).join('') + '</div>' + iconButton('sort', '排序', 'sort') + '</div>' +
     '<div id="library-items">' + collectionGrid() + '</div></div></main>' +
-    button(icon('plus', 29), 'add', 'fab', 'aria-label="录入卡带"') + navigation();
+    navigation(button(icon('plus', 29), 'add', 'fab', 'aria-label="录入卡带"') + layoutSwitch('collectionLayout'));
 }
 function suggestionKey(value) {
   return lower(gameTitle(value)).replace(/\p{P}+/gu,'');
@@ -1042,13 +1070,14 @@ function wishScreen() {
     case 'descending': wishes.sort((a,b) => (b.target ?? -1) - (a.target ?? -1)); break;
     case 'name': wishes.sort((a,b) => a.name.localeCompare(b.name,'zh-CN')); break;
   }
-  const body = wishes.length ? wishes.map(wishTile).join('') :
+  const body = wishes.length ? '<div class="wish-grid card-grid columns-' + state.preferences.wishLayout + '">' +
+    wishes.map(wishTile).join('') + '</div>' :
     empty('heart','心愿单是空的','记录想入手的卡带和目标价。');
-  return header('心愿单') + '<main class="view"><div class="content flow-content">' +
+  return header('心愿单') + '<main class="view layout-view"><div class="content flow-content">' +
     '<div class="panel wish-total"><span>预估总价</span><strong>' + price(targetTotal) + '</strong></div>' +
     '<div class="wish-toolbar">' +
     button(icon('plus',18) + ' 添加心愿','add-wish','primary') +
-    button(icon('sort',18) + ' 排序','wish-sort','secondary') + '</div>' + body + '</div></main>' + navigation();
+    button(icon('sort',18) + ' 排序','wish-sort','secondary') + '</div>' + body + '</div></main>' + navigation(layoutSwitch('wishLayout'));
 }
 function loansFor(direction) {
   return state.loans.filter(loan => (loan.direction === 'in' ? 'in' : 'out') === direction);
@@ -1102,7 +1131,8 @@ function flow() {
   let body;
   if (mode === 'sold') {
     const sold = soldItems();
-    body = soldSummary(sold) + (sold.length ? grid(sold, true) : empty('box','暂无已售卡带','可从详情页登记售出价、运费和日期。'));
+    body = soldSummary(sold) + (sold.length ? grid(sold,state.preferences.soldLayout,true) :
+      empty('box','暂无已售卡带','可从详情页登记售出价、运费和日期。'));
   } else {
     const borrowing = mode === 'in';
     const entries = loansFor(mode);
@@ -1119,7 +1149,8 @@ function flow() {
       button('<span>归还历史</span><span class="row-right">' + (count || '') + icon('right',18) + '</span>',
         'history','action-row field') + '</section>';
   }
-  return header('流转') + '<main class="view"><div class="content flow-content">' + tabs + body + '</div></main>' + navigation();
+  return header('流转') + '<main class="view' + (mode === 'sold' ? ' layout-view' : '') + '"><div class="content flow-content">' +
+    tabs + body + '</div></main>' + navigation(mode === 'sold' ? layoutSwitch('soldLayout') : '');
 }
 function modalField(label, name, value, options) {
   return field(label, name, value, options).replace('data-field=', 'data-modal-field=');
@@ -1208,7 +1239,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.19</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.20</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1356,8 +1387,19 @@ function refreshModal() {
   const holder = document.querySelector('#modal-root');
   if (holder) holder.innerHTML = modal ? modalContents() : '';
 }
+function setLayoutMenu(open, restoreFocus = false) {
+  const options = app.querySelector('#layout-options');
+  if (!options || options.hidden === !open) return false;
+  const trigger = app.querySelector('.layout-trigger');
+  options.hidden = !open;
+  trigger.setAttribute('aria-expanded',String(open));
+  if (open) options.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+  else if (restoreFocus) trigger.focus({preventScroll:true});
+  return true;
+}
 function showModal(type, title, values, previous = null) {
   closeCoverMenu();
+  setLayoutMenu(false);
   modal = {type, title, values, previous};
   refreshModal();
 }
@@ -1378,6 +1420,7 @@ function closeCoverMenu(restoreFocus = false) {
 function openCoverMenu(anchor) {
   if (modal || !anchor?.isConnected) return;
   closeCoverMenu();
+  setLayoutMenu(false);
   coverMenuAnchor = anchor;
   anchor.setAttribute('aria-expanded','true');
   const attrs = dataAttr('id',anchor.dataset.id) + ' ' + dataAttr('kind',anchor.dataset.coverMenu) + ' role="menuitem"';
@@ -1662,6 +1705,7 @@ function leaveDemo() {
 }
 window.appBack = function () {
   if (coverMenuAnchor) { closeCoverMenu(true); return true; }
+  if (setLayoutMenu(false,true)) return true;
   if (modal) { closeModal(); return true; }
   if (page === 'edit') {
     cancelCover(form);
@@ -1922,12 +1966,25 @@ function setChip(key, value) {
 }
 app.addEventListener('click', event => {
   if (suppressHoldClick && event.detail) { suppressHoldClick = false; event.preventDefault(); return; }
+  if (!event.target.closest('.layout-switch')) setLayoutMenu(false);
   const control = event.target.closest('[data-action]');
   if (!control) return;
   const {action, value, id:itemId} = control.dataset;
   const item = itemBy(current);
   const values = modal?.values;
   switch (action) {
+    case 'toggle-layout':
+      setLayoutMenu(control.getAttribute('aria-expanded') === 'false',true);
+      break;
+    case 'select-layout': {
+      const {preference} = control.closest('.layout-switch').dataset;
+      const columns = Number(value);
+      if (state.preferences[preference] !== columns && savePreference(preference,columns)) {
+        render(true);
+        app.querySelector('.layout-trigger').focus({preventScroll:true});
+      } else setLayoutMenu(false,true);
+      break;
+    }
     case 'library-section':
       if (state.preferences.librarySection !== value && savePreference('librarySection',value)) render();
       break;
