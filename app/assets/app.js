@@ -552,6 +552,10 @@ function editScreen() {
     coverField(form, 'form-cover') +
     '<h2 class="form-title">这张属于</h2><div class="panel form-panel">' +
     platformChoices(form.platform) +
+    '<label class="field"><span>游戏分类</span><select data-field="genre" aria-label="游戏分类">' +
+    '<option value=""' + (!form.genre ? ' selected' : '') + '>自动识别（' + e(inferGenre(form)) + '）</option>' +
+    gameGenres.map(value=>'<option value="'+e(value)+'"'+(value===form.genre?' selected':'')+'>'+e(value)+'</option>').join('') +
+    '</select></label>' +
     chips('区域', regions, form.region, 'set-region') +
     field(form.fromWish ? '实际入手价' : '价格', 'priceText', form.priceText,
       {placeholder:'可稍后填写', inputmode:'decimal', maximum:10}) +
@@ -596,6 +600,7 @@ function detail() {
     '<section class="panel identifiers">' + row('卡带编号', '#' + String(item.number || 1).padStart(3, '0')) +
     '<div class="info-row"><span>购入链路</span><div class="purchase"><strong>' + e(purchase) +
       '</strong><span>' + e(dateLabel(item.date)) + '</span></div></div>' +
+    row('游戏分类',genreOf(item)) + (statSeries(item) ? row('游戏系列',statSeries(item)) : '') +
     (item.location ? row('收纳位置', item.location) : '') + (item.quality ? row('成色', item.quality) : '') +
     (item.barcode ? row('条码', item.barcode) : '') + '</section>' +
     '<section class="panel"><div class="section-head"><h2>游玩进度</h2>' +
@@ -607,7 +612,7 @@ function detail() {
       '</div>') +
     (item.note ? section('备注','<p class="note">' + e(item.note) + '</p>') : '') +
     (item.status === 'sold' ? section('售出记录',row('售出价',price(item.salePrice)) +
-      row('售出运费',price(item.saleShipping)) + row('本次盈亏',saleBalance(item).label) +
+      row('售出运费',price(item.saleShipping)) + '<div class="info-row"><span>本次盈亏</span><strong class="sale-balance '+saleBalance(item).tone+'">'+e(saleBalance(item).label)+'</strong></div>' +
       row('售出日期',dateLabel(item.saleDate))) : '') +
     '<section class="detail-actions">' +
     (item.status === 'sold' ? button('编辑售出','sell','primary') + button('恢复到收藏库','unsell','secondary') : active
@@ -653,23 +658,25 @@ function statistics() {
     stops += items.length ? (count / items.length) * 100 : 0;
     return regionColors[index] + ' ' + start + '% ' + stops + '%';
   }).join(',');
-  const bySeries = new Map();
-  for (const item of items) {
-    if (item.series) {
-      if (!bySeries.has(item.series)) bySeries.set(item.series, {ns1:new Set(), ns2:new Set()});
-      bySeries.get(item.series)[platformOf(item)].add(lower(item.name));
-    }
-  }
-  const seriesRows = [...bySeries].map(([name, unique]) => {
-    const ns1 = unique.ns1.size, ns2 = unique.ns2.size;
-    const count = ns1 + ns2;
-    const target = Number(state.targets[name]) || catalog.filter(entry => entry[1] === name).length;
-    const amount = Math.max(count, target);
+  const bySeries = new Set();
+  for (const item of state.items) if (statSeries(item)) bySeries.add(statSeries(item));
+  for (const name of Object.keys(state.targets || {})) if (name) bySeries.add(seriesName(name));
+  for (const name of Object.keys(state.seriesExtras || {})) if (name) bySeries.add(seriesName(name));
+  const seriesRows = [...bySeries].sort((a,b)=>a.localeCompare(b,'zh-CN')).map(name => {
+    const entries = seriesEntries(name,state.items,state.seriesExtras);
+    const have = entries.filter(entry=>entry.owned);
+    const ns1 = have.filter(entry=>entry.platform==='ns1').length, ns2=have.length-ns1;
+    const configured = Number(state.targets[name]) || 0;
+    const amount = Math.max(entries.length,configured);
     return button('<span class="series-name"><span>' + e(name) + '</span><small>NS ' + ns1 + ' · NS2 ' + ns2 +
-      '</small></span>' + bar(Math.round(count / amount * 100)) +
-      '<strong>' + (target ? count + ' / ' + amount : count + ' 款') + '</strong>' + icon('right',16),
+      '</small></span>' + bar(amount ? Math.round(have.length / amount * 100) : 0) +
+      '<strong>' + have.length + ' / ' + amount + '</strong>' + icon('right',16),
       'series-target','series-row',dataAttr('value',name));
   }).join('');
+  const genreRows = gameGenres.map(name=>[name,items.filter(item=>genreOf(item)===name).length])
+    .filter(([,count])=>count).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN'))
+    .map(([name,count])=>button('<span>'+e(name)+'</span><span class="row-right"><strong>'+count+' 张</strong>'+icon('right',16)+'</span>',
+      'genre-detail','action-row field',dataAttr('value',name))).join('');
   const backlog = items.filter(item => !Number(item.progress) && item.date && daysFromNow(item.date) < -90);
   return header('统计') + '<main class="view"><div class="content stats-content">' +
     '<div class="stat-total"><div><span>总投入</span><strong>' + price(finance.total) +
@@ -682,6 +689,7 @@ function statistics() {
          '</span><strong>' + counts[i] + '</strong></div>' : '')).join('') + '</div></div>') +
     section('每月购入', monthlyPurchases(purchases)) +
     section('系列进度', seriesRows || '<p class="muted inset">在卡带详情里补填系列</p>') +
+    section('游戏分类统计', genreRows || '<p class="muted inset">暂无收藏卡带</p>') +
     '<section class="panel compact"><h2>吃灰提醒</h2>' +
     button('<span>' + (backlog.length ? backlog.length + ' 张入手超 90 天未玩' : '暂无入手超 90 天未玩的卡带') +
       '</span>' + icon('right',18), 'backlog', 'action-row field') + '</section>' +
@@ -772,7 +780,14 @@ function flow() {
   let body;
   if (mode === 'sold') {
     const sold = soldItems();
-    body = sold.length ? grid(sold, true) : empty('box','暂无已售卡带','可从详情页登记售出价、运费和日期。');
+    const sums=salesTotals(sold);
+    const signed=(v)=>v===0?price(0):(v>0?'+':'−')+price(Math.abs(v));
+    const amount=(label,value,tone)=>'<div><span>'+label+'</span><strong class="'+tone+'">'+signed(value)+'</strong></div>';
+    body='<section class="panel sold-summary"><h2>已售盈亏</h2><div class="sold-summary-grid">'+
+      amount('赚取',sums.gain,'stats-gain')+amount('亏损',-sums.loss,'stats-loss')+
+      amount('合计',sums.net,sums.net>0?'stats-gain':sums.net<0?'stats-loss':'')+'</div>'+
+      '<p class="muted sold-summary-note">售出价 − 入手价 − 售出运费'+(sums.unknown?' · '+sums.unknown+' 张待补价格，未计入':'')+'</p></section>'+
+      (sold.length ? grid(sold, true) : empty('box','暂无已售卡带','可从详情页登记售出价、运费和日期。'));
   } else {
     const borrowing = mode === 'in';
     const entries = loansFor(mode);
@@ -976,10 +991,30 @@ function modalContents() {
         modalField('售出日期','date',values.date,{type:'date'}) +
         button(values.editing ? '保存修改' : '确认登记售出','save-sell','primary full');
       break;
-    case 'series':
-      html = modalField('目标总数','target',values.target,{type:'number',min:'1',step:'1'}) +
+    case 'series': {
+      const entries=seriesEntries(values.series,state.items,state.seriesExtras);
+      const have=entries.filter(entry=>entry.owned).length;
+      html='<p class="inset muted">已拥有 '+have+' / '+Math.max(entries.length,Number(state.targets[values.series])||0)+' 款 · NS 与 NS2 版本分别计数</p>'+
+        '<div class="series-checklist">'+entries.map(entry=>{
+          const label='<span class="series-check '+(entry.owned?'owned':'')+'" aria-hidden="true">'+(entry.owned?icon('check',19):'○')+'</span>'+
+            '<span class="series-game-title">'+e(entry.name)+'<small>'+e(platforms[entry.platform])+'</small></span>'+
+            (entry.owned?'<span class="series-owned-label">已拥有</span>':'<span class="muted">未拥有</span>');
+          return entry.owned&&entry.itemId?itemAction(label,'detail',{id:entry.itemId},'series-game-row'):'<div class="series-game-row">'+label+'</div>';
+        }).join('')+'</div>'+
+        '<p class="muted inset">目录来自内置游戏名称、历史记录和手动补充；未列出的作品可在下方加入。</p>'+
+        modalField('补充游戏','extraName',values.extraName||'',{placeholder:'输入未列出的游戏名称'})+
+        '<label class="field"><span>平台</span><select data-modal-field="extraPlatform"><option value="ns1"'+(values.extraPlatform==='ns2'?'':' selected')+'>Switch</option><option value="ns2"'+(values.extraPlatform==='ns2'?' selected':'')+'>Switch 2</option></select></label>'+
+        button('添加到系列目录','add-series-game','secondary full')+
+        modalField('目标总数','target',values.target,{type:'number',min:'1',step:'1'})+
         button('保存目标','save-series','primary full');
       break;
+    }
+    case 'genre': {
+      const items=owned().filter(item=>genreOf(item)===values.genre).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
+      html='<p class="muted inset">共 '+items.length+' 张在库卡带</p>'+
+        items.map(item=>itemAction('<span class="series-game-title">'+e(item.name)+'<small>'+e(platforms[platformOf(item)])+' · '+e(item.region?item.region+'版':'区域未填')+'</small></span>'+icon('right',16),'detail',item,'genre-game-row')).join('');
+      break;
+    }
     case 'backlog': {
       const items = owned().filter(item => !Number(item.progress) && item.date && daysFromNow(item.date) < -90);
       html = items.length ? items.map(item => itemAction('<span>' + e(item.name) + '</span>' + icon('right',18),
@@ -1166,7 +1201,7 @@ function finishRecord(allowDuplicate = false) {
     id: previous?.id || id(), number:previous?.number || nextNum, name,
     platform:form.platform, region:form.region, price:amount, date:form.date, channel:form.channel.trim(),
     location:form.location.trim(), condition:form.condition, quality:form.quality,
-    barcode:form.barcode.trim(), ...coverFields(form), series:form.series.trim(), note:form.note.trim(),
+    barcode:form.barcode.trim(), ...coverFields(form), series:form.series.trim(), genre:gameGenres.includes(form.genre)?form.genre:'', note:form.note.trim(),
     status:wish ? 'owned' : previous?.status || 'owned', progress:previous?.progress || 0, photos:previous?.photos || []};
   if (wish && previous) {
     record.pastPurchases = [...(previous.pastPurchases || []),{date:previous.date,price:previous.price}];
@@ -1700,13 +1735,27 @@ app.addEventListener('click', event => {
       if (patchItem(item,{progress:Number(values.progress)})) { modal = null; render(true); notify('进度已更新'); }
       break;
     case 'series-target': {
-      const count = catalog.filter(entry => entry[1] === value).length;
-      showModal('series',value + ' · 系列目标',{series:value,target:state.targets[value] || count || ''});
+      const count = seriesEntries(value,state.items,state.seriesExtras).length;
+      showModal('series',value + ' · 系列进度',{series:value,target:Math.max(state.targets[value]||0,count)||'',extraName:'',extraPlatform:'ns1'});
+      break;
+    }
+    case 'genre-detail': showModal('genre',value+' · 游戏列表',{genre:value}); break;
+    case 'add-series-game': {
+      const title=String(values.extraName||'').trim(), platform=values.extraPlatform==='ns2'?'ns2':'ns1';
+      if(!title || title.length>120){notify('请输入游戏名称（最多120字）');break;}
+      if(seriesEntries(values.series,state.items,state.seriesExtras).some(entry=>statKey(entry.name,entry.platform)===statKey(title,platform))){notify('目录已存在该游戏版本');break;}
+      const extra=state.seriesExtras||{};
+      const list=Array.isArray(extra[values.series])?extra[values.series]:[];
+      if(commit({...state,seriesExtras:{...extra,[values.series]:[...list,{name:title,platform}]}})){
+        values.extraName=''; values.target=Math.max(Number(values.target)||0,seriesEntries(values.series,state.items,state.seriesExtras).length);
+        render(true);notify('已补充目录');
+      }
       break;
     }
     case 'save-series': {
       const target = Number(values.target);
       if (!Number.isInteger(target) || target < 1 || target > 999) { notify('请输入 1 到 999 之间的目标数'); break; }
+      if(target<seriesEntries(values.series,state.items,state.seriesExtras).length){notify('目标数不能少于目录中的游戏版本数');break;}
       if (commit({...state,targets:{...state.targets,[values.series]:target}})) { modal = null; render(true); }
       break;
     }
