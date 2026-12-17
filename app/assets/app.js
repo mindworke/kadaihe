@@ -174,17 +174,17 @@ function platformOf(entry) { return entry.platform === 'ns2' ? 'ns2' : 'ns1'; }
 function isOwned(item) { return item && (!item.status || item.status === 'owned'); }
 function owned() { return state.items.filter(isOwned); }
 function soldItems() { return state.items.filter(item => item.status === 'sold'); }
-function saleServiceFee(item) {
-  const {salePrice,saleFeeRate} = item;
-  if (!Number.isInteger(salePrice) || salePrice < 0 ||
-      !Number.isInteger(saleFeeRate) || saleFeeRate < 0 || saleFeeRate > 10000) return null;
+const defaultFeeRate = 60;
+function serviceFee(amount, rate) {
+  if (!Number.isInteger(amount) || amount < 0 || !Number.isInteger(rate) || rate < 0 || rate > 10000) return null;
   // Prices are stored in cents and rates in hundredths of a percent.
-  return Math.round(salePrice * saleFeeRate / 10000);
+  return Math.round(amount * rate / 10000);
 }
-function saleFeePreview(values) {
-  return price(saleServiceFee({
-    salePrice:parsePrice(values.priceText), saleFeeRate:parseSaleFeeRate(values.saleFeeRate)
-  }));
+function saleServiceFee(item) { return serviceFee(item.salePrice,item.saleFeeRate); }
+function feeFields(rateField, rate, amount) {
+  return modalField('平台服务费率（%）',rateField,rate,{inputmode:'decimal',placeholder:'例如 0.6 或 0',maximum:8}) +
+    '<div class="info-row"><span>平台服务费</span><strong id="sale-fee-preview" aria-live="polite">' +
+    price(serviceFee(parsePrice(amount),parseSaleFeeRate(rate))) + '</strong></div>';
 }
 function saleProceeds(item) {
   const income = Number.isInteger(item.salePrice) ? item.salePrice : 0;
@@ -220,17 +220,18 @@ function purchaseHistory() {
   ]);
 }
 function loanTotals(loans, borrowing) {
-  let rent = 0, shipping = 0;
+  let rent = 0, shipping = 0, fees = 0;
   for (const loan of loans) {
     if (Number.isInteger(loan.rent) && loan.rent >= 0) rent += loan.rent;
     if (Number.isInteger(loan.shipping) && loan.shipping >= 0) shipping += loan.shipping;
+    if (!borrowing) fees += serviceFee(loan.rent,loan.feeRate) ?? 0;
   }
-  return {rent,shipping,total:borrowing ? rent + shipping : rent - shipping};
+  return {rent,shipping,fees,total:borrowing ? rent + shipping : rent - shipping - fees};
 }
 function spending(purchases) {
   const cost = financial(purchases).sum;
   const borrowed = loanTotals(loansFor('in'),true).total;
-  const lent = loanTotals(loansFor('out'),false).total;
+  const lent = loanTotals(loansFor('out').filter(loan => !loan.accessoryId),false).total;
   const sold = soldItems().reduce((sum,item) => sum + saleProceeds(item),0);
   return {cost,borrowed,lent,sold,total:cost + borrowed - lent - sold};
 }
@@ -1004,7 +1005,8 @@ function statistics() {
     section('购买总结',row('购买价格',price(finance.cost)) + row('借入价',price(finance.borrowed)) +
       row('借出回血',price(finance.lent)) + row('已售回血',price(finance.sold)),'purchase-summary') +
     section('配件投入',row('配件购入金额',price(accessories.cost)) + row('配件在手',accessories.count + ' 件') +
-      row('卡带与配件总投入',price(finance.total + accessories.cost))) +
+      row('配件借出回血',price(accessories.lent)) + row('配件售出回血',price(accessories.sold)) +
+      row('卡带与配件总投入',price(finance.total + accessories.cost - accessories.lent - accessories.sold))) +
     section('区域分布', '<div class="distribution"><div class="donut" aria-hidden="true"' +
       (items.length ? ' style="background:conic-gradient(' + gradient + ')"' : '') + '></div><div class="legend">' +
       regionList.map((region,i) => (i < 4 || counts[i] ? '<div><i style="background:' + regionColors[i] + '"></i><span>' + region +
@@ -1020,11 +1022,14 @@ function statistics() {
 function loanTile(loan, historical = false, linkPerson = true) {
   const borrowing = loan.direction === 'in';
   const upcoming = borrowing && loan.start > today();
-  const item = itemBy(loan.itemId) || {name:loan.game || '卡带', platform:loan.platform, ...coverFields(loan)};
+  const accessory = accessoryBy(loan.accessoryId);
+  const item = accessory || itemBy(loan.itemId) || {name:loan.game || '卡带', platform:loan.platform, ...coverFields(loan)};
+  const fee = serviceFee(loan.rent,loan.feeRate);
   const days = daysFromNow(loan.due);
   const due = days < 0 ? '逾期 ' + -days + ' 天' : days === 0 ? '今天应还' : '剩余 ' + days + ' 天';
   const edit = itemAction('编辑',borrowing ? 'edit-borrow' : 'edit-loan',loan,'text-btn return-btn');
-  const person = (borrowing ? '借自 ' : '借给 ') + e(loan.person) + ' · ' + platforms[platformOf(item)];
+  const person = (borrowing ? '借自 ' : '借给 ') + e(loan.person) + ' · ' +
+    (accessory ? '配件 ' + loan.quantity + ' 件' : platforms[platformOf(item)]);
   const personLine = linkPerson && loan.person ?
     button(person + icon('right',14),'person-loans','loan-person',dataAttr('value',personKey(loan.person))) :
     '<div class="muted">' + person + '</div>';
@@ -1039,6 +1044,7 @@ function loanTile(loan, historical = false, linkPerson = true) {
     itemAction('租金 ' + (Number.isInteger(loan.rent) ? price(loan.rent) : '未填写') +
       icon('right',14), 'edit-rent', loan, 'loan-rent') +
     (Number.isInteger(loan.shipping) ? '<div class="muted">运费 ' + price(loan.shipping) + '</div>' : '') +
+    (fee !== null ? '<div class="muted">手续费 ' + price(fee) + '</div>' : '') +
     '</div>' + (edit || returnAction ? '<div class="loan-actions">' + edit + returnAction + '</div>' : '') + '</article>';
 }
 function wishCover(wish) {
@@ -1103,12 +1109,13 @@ function personLoans(person) {
   }).join('');
 }
 function loanSummary(loans, borrowing) {
-  const {rent,shipping,total} = loanTotals(loans,borrowing);
+  const {rent,shipping,fees,total} = loanTotals(loans,borrowing);
   const title = borrowing ? '借入花费' : '借出回血';
   const metrics = [[title,total],[borrowing ? '租金支出' : '租金收入',rent],['运费',shipping]];
   return '<section aria-label="' + title + '汇总"><div class="metrics loan-metrics">' + metrics.map(([label,amount]) =>
     '<div><span>' + label + '</span><strong>' + (amount < 0 ? '−' + price(-amount) : price(amount)) +
     '</strong></div>').join('') + '</div>' +
+    (fees ? '<p class="muted loan-fee-note">已扣平台服务费 ' + price(fees) + '</p>' : '') +
     (loans.some(loan => loan.returned) ? '<p class="muted loan-summary-note">含已归还记录</p>' : '') + '</section>';
 }
 function soldSummary(items) {
@@ -1187,10 +1194,16 @@ function modalContents() {
       html = accessoryEditor(values);
       break;
     case 'accessory-detail':
-      html = accessoryDetails(values.item);
+      html = accessoryDetails(accessoryBy(values.item.id));
       break;
     case 'delete-accessory':
-      html = removalConfirmation('确定删除「' + values.item.name + '」的配件记录吗？','confirm-delete-accessory');
+      html = removalConfirmation('删除「' + values.item.name + '」及其借出和售出记录？','confirm-delete-accessory');
+      break;
+    case 'accessory-sale':
+      html = accessorySaleForm(values);
+      break;
+    case 'delete-accessory-sale':
+      html = removalConfirmation('取消登记这笔售出并将对应件数恢复为在手？','confirm-delete-accessory-sale');
       break;
     case 'filter':
       html = '<div class="form-panel">' + filterFields(values) + '</div>' +
@@ -1239,7 +1252,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.21</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.22</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1277,10 +1290,12 @@ function modalContents() {
       html = (values.fromWish ? '<p class="muted inset">保存后，这条心愿会移到流转收藏库的「借入」。</p>' : '') +
         '<div class="form-panel">' + (borrowing ?
         modalTitleField('game', values) + coverField(values, 'borrow-cover') + platformField(values.platform) : '') +
+        (values.accessoryId ? accessoryQuantityField('借出数量',values) : '') +
         modalField(borrowing ? '从谁借入' : '借给谁','person',values.person,{placeholder:'输入对方称呼',maximum:60}) +
         modalField('租金','rent',values.rent,
           {inputmode:'decimal',placeholder:borrowing ? '支付金额（元），可选' : '收取金额（元），可选',maximum:10}) +
         modalField('运费','shipping',values.shipping,{inputmode:'decimal',placeholder:'我支付的金额（元），可选',maximum:10}) +
+        (borrowing ? '' : feeFields('feeRate',values.feeRate,values.rent)) +
         modalField(borrowing ? '借入日期' : '借出日期','start',values.start,{type:'date'}) +
         modalField('应还日期','due',values.due,{type:'date'}) +
         (values.hasReturnDate ? modalField('归还日期','returned',values.returned,{type:'date'}) : '') + '</div>' +
@@ -1292,7 +1307,8 @@ function modalContents() {
     case 'delete-loan': {
       const borrowing = values.loan.direction === 'in';
       html = removalConfirmation('删除「' + values.loan.game + '」的' + (borrowing ? '借入' : '借出') +
-        '记录后，相关租金、运费和提醒会一并移除。' + (borrowing ? '' : '收藏里的卡带会保留。'), 'confirm-delete-loan');
+        '记录后，相关租金、运费、手续费和提醒会一并移除。' +
+        (values.loan.accessoryId && !values.loan.returned ? '对应件数将恢复为在手。' : borrowing ? '' : '收藏记录会保留。'), 'confirm-delete-loan');
       break;
     }
     case 'rent':
@@ -1344,9 +1360,7 @@ function modalContents() {
     case 'sell':
       html = modalField('售出价','priceText',values.priceText,{inputmode:'decimal',placeholder:'可选',maximum:10}) +
         modalField('运费','saleShipping',values.saleShipping,{inputmode:'decimal',placeholder:'我支付的金额（元），可选',maximum:10}) +
-        modalField('平台服务费率（%）','saleFeeRate',values.saleFeeRate,{inputmode:'decimal',placeholder:'如 0.6，选填',maximum:8}) +
-        '<div class="info-row"><span>平台服务费</span><strong id="sale-fee-preview" aria-live="polite">' +
-        saleFeePreview(values) + '</strong></div>' +
+        feeFields('saleFeeRate',values.saleFeeRate,values.priceText) +
         modalField('售出日期','date',values.date,{type:'date'}) +
         button(values.editing ? '保存修改' : '确认登记售出','save-sell','primary full');
       break;
@@ -1543,7 +1557,16 @@ function openSaleEditor(item) {
   const editing = item.status === 'sold';
   showModal('sell',editing ? '编辑售出' : '登记售出',{
     itemId:item.id, editing, priceText:cashInput(item.salePrice), saleShipping:cashInput(item.saleShipping),
-    saleFeeRate:cashInput(item.saleFeeRate), date:item.saleDate || today()});
+    saleFeeRate:cashInput(editing ? item.saleFeeRate : defaultFeeRate), date:item.saleDate || today()});
+}
+function readSaleAmounts(values) {
+  const salePrice = parsePrice(values.priceText);
+  const saleShipping = parsePrice(values.saleShipping);
+  const saleFeeRate = parseSaleFeeRate(values.saleFeeRate);
+  if (Number.isNaN(salePrice) || !values.date) return notify('请检查售出价格和日期');
+  if (Number.isNaN(saleShipping)) return notify('请输入正确的售出运费，最多两位小数');
+  if (Number.isNaN(saleFeeRate)) return notify('平台服务费率须为 0% 到 100%，最多两位小数');
+  return {salePrice,saleShipping,saleFeeRate};
 }
 function finishRecord(allowDuplicate = false) {
   const name = gameTitle(form.name).trim();
@@ -1656,16 +1679,19 @@ function buyWish(wish) {
   render();
   findCover();
 }
-function loanModal(item) {
-  if (isOwned(item) && !outgoingLoan(item.id)) {
-    showModal('loan','借出 · ' + item.name,{direction:'out',itemId:item.id,person:'',start:today(),due:today(7)});
-  }
+function loanModal(item, accessory = false) {
+  if (!item) return;
+  if (accessory ? !accessoryInventory(item).available : !isOwned(item) || outgoingLoan(item.id)) return;
+  showModal('loan','借出 · ' + item.name,{direction:'out',person:'',start:today(),due:today(7),
+    feeRate:cashInput(defaultFeeRate),...(accessory ? {accessoryId:item.id,quantityText:'1'} : {itemId:item.id})},
+    accessory ? modal : null);
 }
 function editLoanModal(loan, wish) {
   const borrowing = !loan || loan.direction === 'in';
   const title = wish ? '心愿转为借入' : !loan ? '登记借入' : borrowing ? '编辑借入' : '编辑借出';
   showModal('loan',title,{
     direction:borrowing ? 'in' : 'out', loanId:loan?.id || '', itemId:loan?.itemId, fromWish:wish?.id,
+    accessoryId:loan?.accessoryId, quantityText:String(loan?.quantity || 1), feeRate:cashInput(loan?.feeRate),
     draftId:loan?.id || id(), game:wish?.name || loan?.game || '',
     platform:platformOf(wish || loan || {}), person:loan?.person || '', rent:cashInput(loan?.rent), shipping:cashInput(loan?.shipping),
     start:loan?.start || today(), due:loan?.due || today(7), returned:loan?.returned || '',
@@ -1809,22 +1835,34 @@ function saveLoan(values) {
   const existing = values.loanId && state.loans.find(loan => loan.id === values.loanId);
   if (values.loanId && !existing) return notify('这条借还记录已移除');
   const item = itemBy(values.itemId);
+  const accessory = accessoryBy(values.accessoryId);
+  if (values.accessoryId && !accessory) return notify('这件配件已移除');
   if (!person) return notify('请输入对方的称呼');
   if (!values.start || (!borrowing && values.start > today())) return notify('请选择有效的借用日期');
   if (!values.due || values.due < values.start) return notify('应还日期应在借用日期当天或之后');
   const returned = values.returned || '';
   if (existing?.returned && (!returned || returned < values.start || returned > today()))
     return notify('归还日期应在借用日期和今天之间');
-  if (!borrowing && !existing && (!isOwned(item) || outgoingLoan(item.id))) return notify('这张卡带当前无法登记借出');
-  const game = borrowing ? gameTitle(values.game).trim() : item?.name || existing?.game;
+  if (!borrowing && !accessory && !existing && (!isOwned(item) || outgoingLoan(item.id))) return notify('这张卡带当前无法登记借出');
+  let quantity;
+  if (accessory) {
+    const maximum = returned ? 9999 : accessoryInventory(accessory).available + (existing?.quantity || 0);
+    quantity = accessoryQuantity(values.quantityText,maximum);
+    if (quantity === null) return notify('借出数量须为整数，且不能超过可用数量');
+  }
+  const game = borrowing ? gameTitle(values.game).trim() : accessory?.name || item?.name || existing?.game;
   if (!game) return notify('请输入游戏名称');
   if (borrowing && waitingForCover(values)) return;
   const rent = parsePrice(values.rent);
   if (Number.isNaN(rent)) return notify('请输入正确的租金，最多两位小数');
   const shipping = parsePrice(values.shipping);
   if (Number.isNaN(shipping)) return notify('请输入正确的运费，最多两位小数');
+  const feeRate = borrowing ? null : parseSaleFeeRate(values.feeRate);
+  if (Number.isNaN(feeRate)) return notify('平台服务费率须为 0% 到 100%，最多两位小数');
   const loan = {...existing, id:existing?.id || id(), direction:values.direction, game, person,
-    start:values.start, due:values.due, returned, platform:borrowing ? values.platform : platformOf(item || existing), rent, shipping};
+    start:values.start, due:values.due, returned, rent, shipping, feeRate};
+  if (accessory) Object.assign(loan,{accessoryId:accessory.id,quantity});
+  else loan.platform = borrowing ? values.platform : platformOf(item || existing);
   if (item) loan.itemId = item.id;
   if (borrowing) Object.assign(loan, coverFields(values));
   const loans = existing ? state.loans.map(entry => entry.id === loan.id ? loan : entry) : [...state.loans,loan];
@@ -1902,17 +1940,23 @@ function backupPlan(incoming) {
   const loanIds = new Set(state.loans.map(loan => loan.id));
   const activeIds = new Set(loansFor('out').filter(loan => !loan.returned).map(loan => loan.itemId));
   const available = new Set(items.filter(isOwned).map(item => item.id));
+  const accessories = [...state.accessories,...added.accessories];
+  const accessoriesById = new Map(accessories.map(item => [item.id,item]));
   for (const loan of incoming.loans) {
     const lending = loan.direction !== 'in' && !loan.returned;
-    if (loanIds.has(loan.id) || (lending && (!available.has(loan.itemId) || activeIds.has(loan.itemId)))) {
+    const accessory = accessoriesById.get(loan.accessoryId);
+    const invalidLink = loan.accessoryId ? !accessory || (lending && loan.quantity >
+      accessoryInventory(accessory,[...state.loans,...added.loans]).available) :
+      lending && (!available.has(loan.itemId) || activeIds.has(loan.itemId));
+    if (loanIds.has(loan.id) || invalidLink) {
       skipped.push({group:'借还',name:loan.game || '卡带'});
       continue;
     }
     added.loans.push(loan);
-    if (lending) activeIds.add(loan.itemId);
+    if (lending && !accessory) activeIds.add(loan.itemId);
   }
   const next = {...state,items,nextNumber,wishes:[...state.wishes,...added.wishes],
-    loans:[...state.loans,...added.loans],accessories:[...state.accessories,...added.accessories],
+    loans:[...state.loans,...added.loans],accessories,
     targets:{...incoming.targets,...state.targets}};
   return {next,added,skipped};
 }
@@ -1998,23 +2042,45 @@ app.addEventListener('click', event => {
     case 'accessory-detail':
     case 'edit-accessory':
     case 'delete-accessory': {
-      const target = state.accessories.find(entry => entry.id === itemId);
+      const target = accessoryBy(itemId);
       if (!target) break;
       if (action === 'accessory-detail') showModal('accessory-detail',target.name,{item:target});
       if (action === 'edit-accessory') openAccessoryEditor(target);
-      if (action === 'delete-accessory') showModal('delete-accessory','删除配件',{item:target},modal);
+      if (action === 'delete-accessory') {
+        if (accessoryInventory(target).borrowed) notify('请先归还借出的配件');
+        else showModal('delete-accessory','删除配件',{item:target},modal);
+      }
       break;
     }
     case 'save-accessory':
       saveAccessory(values);
       break;
-    case 'confirm-delete-accessory':
-      if (commit({...state,accessories:state.accessories.filter(entry => entry.id !== values.item.id)})) {
+    case 'confirm-delete-accessory': {
+      const target = accessoryBy(values.item.id);
+      if (!target || accessoryInventory(target).borrowed) break;
+      if (commit({...state,accessories:state.accessories.filter(entry => entry.id !== target.id),
+        loans:state.loans.filter(loan => loan.accessoryId !== target.id)})) {
         modal = null;
         render(true);
         notify('配件已删除');
       }
       break;
+    }
+    case 'lend-accessory': loanModal(accessoryBy(itemId),true); break;
+    case 'sell-accessory': {
+      const target = accessoryBy(itemId);
+      if (target) openAccessorySale(target);
+      break;
+    }
+    case 'edit-accessory-sale': {
+      const target = accessoryBy(itemId);
+      const sale = accessorySales(target).find(entry => entry.id === value);
+      if (sale) openAccessorySale(target,sale);
+      break;
+    }
+    case 'save-accessory-sale': saveAccessorySale(values); break;
+    case 'delete-accessory-sale': showModal('delete-accessory-sale','取消配件售出',values,modal); break;
+    case 'confirm-delete-accessory-sale': saveAccessorySale(values,true); break;
     case 'accessory-photo':
       showModal('photo','选择配件照片',{slot:'accessory',item:values.draftId},modal);
       break;
@@ -2338,15 +2404,10 @@ app.addEventListener('click', event => {
     }
     case 'sell': openSaleEditor(item); break;
     case 'save-sell': {
-      const salePrice = parsePrice(values.priceText);
-      const saleShipping = parsePrice(values.saleShipping);
-      const saleFeeRate = parseSaleFeeRate(values.saleFeeRate);
-      if (Number.isNaN(salePrice) || !values.date) { notify('请检查售出价格和日期'); break; }
-      if (Number.isNaN(saleShipping)) { notify('请输入正确的售出运费，最多两位小数'); break; }
-      if (Number.isNaN(saleFeeRate)) { notify('平台服务费率须为 0% 到 100%，最多两位小数'); break; }
-      if (saleFeeRate > 0 && salePrice === null) { notify('请填写售出价以计算平台服务费'); break; }
+      const amounts = readSaleAmounts(values);
+      if (!amounts) break;
       const target = itemBy(values.itemId);
-      if (target && patchItem(target,{status:'sold',salePrice,saleShipping,saleFeeRate,saleDate:values.date})) {
+      if (target && patchItem(target,{status:'sold',...amounts,saleDate:values.date})) {
         modal = null;
         render(true);
         notify(values.editing ? '售出记录已更新' : '已登记售出');
@@ -2396,8 +2457,13 @@ function updateInput(event) {
       }
     }
     if (modal.type === 'progress') document.querySelector('#percent').textContent = input.value + '%';
-    if (modal.type === 'sell' && (key === 'priceText' || key === 'saleFeeRate')) {
-      document.querySelector('#sale-fee-preview').textContent = saleFeePreview(modal.values);
+    if (['sell','accessory-sale'].includes(modal.type) && (key === 'priceText' || key === 'saleFeeRate')) {
+      document.querySelector('#sale-fee-preview').textContent = price(serviceFee(parsePrice(modal.values.priceText),
+        parseSaleFeeRate(modal.values.saleFeeRate)));
+    }
+    if (modal.type === 'loan' && modal.values.direction !== 'in' && (key === 'rent' || key === 'feeRate')) {
+      document.querySelector('#sale-fee-preview').textContent = price(serviceFee(parsePrice(modal.values.rent),
+        parseSaleFeeRate(modal.values.feeRate)));
     }
   }
 }

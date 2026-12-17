@@ -57,7 +57,7 @@ public final class LoanReminder extends BroadcastReceiver {
                 }
             }
             if (!messages.isEmpty()) {
-                NotificationChannel channel = new NotificationChannel(CHANNEL, "卡带归还提醒", NotificationManager.IMPORTANCE_DEFAULT);
+                NotificationChannel channel = new NotificationChannel(CHANNEL, "归还提醒", NotificationManager.IMPORTANCE_DEFAULT);
                 notifications.createNotificationChannel(channel);
                 Intent open = new Intent(context, MainActivity.class).putExtra("openFlow", true)
                         .putExtra("flowMode", firstDirection)
@@ -68,7 +68,7 @@ public final class LoanReminder extends BroadcastReceiver {
                 for (String message : messages.subList(0, Math.min(5, messages.size()))) list.addLine(message);
                 notifications.notify(1, new Notification.Builder(context, CHANNEL)
                         .setSmallIcon(R.drawable.notification)
-                        .setContentTitle(messages.size() == 1 ? "卡带归还提醒" : messages.size() + " 张卡带待归还")
+                        .setContentTitle(messages.size() == 1 ? "归还提醒" : messages.size() + " 条借还记录待归还")
                         .setContentText(messages.get(0))
                         .setContentIntent(openApp)
                         .setAutoCancel(true)

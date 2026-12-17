@@ -19,13 +19,22 @@ function libraryTabs() {
     }).join('') + '</div>';
 }
 
+function accessoryBy(id) { return state.accessories.find(item => item.id === id); }
+function accessorySales(item) { return Array.isArray(item?.sales) ? item.sales : []; }
+function accessoryInventory(item, loans = state.loans) {
+  const borrowed = loans.reduce((total,loan) => total + (loan.accessoryId === item.id && !loan.returned ? loan.quantity : 0),0);
+  const sold = accessorySales(item).reduce((total,sale) => total + sale.quantity,0);
+  return {borrowed,sold,available:Math.max(0,item.remaining - borrowed - sold)};
+}
+
 function accessoryMetrics() {
   const month = today().slice(0,7);
   return state.accessories.reduce((totals, item) => ({
-    count:totals.count + item.remaining,
+    count:totals.count + accessoryInventory(item).available,
     cost:totals.cost + (item.price ?? 0),
-    added:totals.added + (item.date?.startsWith(month) ? item.quantity : 0)
-  }),{count:0,cost:0,added:0});
+    added:totals.added + (item.date?.startsWith(month) ? item.quantity : 0),
+    sold:totals.sold + accessorySales(item).reduce((sum,sale) => sum + saleProceeds(sale),0)
+  }),{count:0,cost:0,added:0,sold:0,lent:loanTotals(state.loans.filter(loan => loan.accessoryId),false).total});
 }
 
 function accessoryImage(item, className, description = '') {
@@ -61,9 +70,12 @@ function accessoryList() {
   }
   return '<div class="accessory-list">' + visible.map(item => {
     const label = [item.compatibility,item.model,item.spec].filter(Boolean).join(' · ');
+    const inventory = accessoryInventory(item);
+    const counts = ['在手 ' + inventory.available + ' / ' + item.quantity + ' 件',
+      inventory.borrowed && '借出 ' + inventory.borrowed,inventory.sold && '已售 ' + inventory.sold].filter(Boolean).join(' · ');
     return itemAction(accessoryImage(item,'accessory-thumb') + '<span class="accessory-copy"><strong>' +
       e(item.name) + '</strong><small>' + e(label || accessoryCategories[item.category]) +
-      '</small><small>在手 ' + item.remaining + ' / ' + item.quantity + ' 件</small></span>' +
+      '</small><small>' + counts + '</small></span>' +
       '<span class="accessory-value"><strong>' + price(item.price) + '</strong>' + icon('right',15) + '</span>',
       'accessory-detail',item,'accessory-card panel');
   }).join('') + '</div>';
@@ -89,8 +101,9 @@ function accessoriesScreen() {
 }
 
 function openAccessoryEditor(item) {
+  const inventory = item && accessoryInventory(item);
   const draft = item ? {...item,priceText:cashInput(item.price),quantityText:String(item.quantity),
-    remainingText:item.remaining === item.quantity ? '' : String(item.remaining)} :
+    remainingText:item.remaining === item.quantity ? '' : String(inventory.available)} :
     {id:'',name:'',category:'',quantityText:'1',remainingText:'',priceText:'',date:today(),cover:''};
   showModal('accessory-edit',item ? '编辑配件' : '添加配件',{...draft,draftId:id()},modal);
 }
@@ -103,7 +116,7 @@ function accessoryEditor(values) {
     selectField('分类','category',values.category,[['','请选择'],...Object.entries(accessoryCategories)]) +
     modalField('购入数量','quantityText',values.quantityText,{...numberInput,placeholder:'件数'}) +
     modalField('已付总价（元）','priceText',values.priceText,{inputmode:'decimal',placeholder:'选填 · 这一笔合计'}) +
-    modalField('剩余数量','remainingText',values.remainingText,{...numberInput,placeholder:'默认等于购入数量'}) +
+    modalField('在手数量','remainingText',values.remainingText,{...numberInput,placeholder:'默认等于购入数量扣除已流转件数'}) +
     button('<span>配件照片</span><span class="row-right">' + photoLabel + icon('right',18) + '</span>',
       'accessory-photo','action-row field') + '</div>' +
     '<details class="panel accessory-extra"><summary>更多信息</summary>' +
@@ -119,41 +132,110 @@ function accessoryEditor(values) {
 }
 
 function accessoryDetails(item) {
+  if (!item) return '<p class="muted inset">这件配件已移除。</p>';
+  const inventory = accessoryInventory(item);
+  const loans = state.loans.filter(loan => loan.accessoryId === item.id).reverse();
+  const sales = [...accessorySales(item)].reverse();
   const optional = [['适用机型',item.compatibility],['型号 / 版本',item.model],['规格',item.spec],
     ['购入日期',item.date],['购买渠道',item.channel],['收纳位置',item.location],['保修到期',item.warranty],
     ['备注',item.note]];
   return (item.cover ? accessoryImage(item,'accessory-photo-preview',item.name + '的配件照片') : '') +
     '<div class="form-panel">' + row('分类',accessoryCategories[item.category]) + row('已付总价',price(item.price)) +
-    row('购入数量',item.quantity + ' 件') + row('剩余数量',item.remaining + ' 件') +
+    row('购入数量',item.quantity + ' 件') + row('在手数量',inventory.available + ' 件') +
+    (inventory.borrowed ? row('借出中',inventory.borrowed + ' 件') : '') +
+    (inventory.sold ? row('已售',inventory.sold + ' 件') : '') +
     optional.filter(([,value]) => value).map(([label,value]) => row(label,value)).join('') + '</div>' +
+    (inventory.available ? '<div class="detail-actions">' + itemAction('登记借出','lend-accessory',item,'secondary') +
+      itemAction('登记售出','sell-accessory',item,'primary') + '</div>' : '') +
+    (loans.length ? '<h3>借出记录</h3>' + loans.map(loan => loanTile(loan,Boolean(loan.returned),false)).join('') : '') +
+    (sales.length ? '<h3>售出记录</h3>' + sales.map(sale => '<section class="panel accessory-sale-record">' +
+      row('售出日期',dateLabel(sale.saleDate)) + row('售出数量',sale.quantity + ' 件') +
+      row('售出总价',price(sale.salePrice)) + row('运费',price(sale.saleShipping)) +
+      row('平台服务费',price(saleServiceFee(sale))) +
+      row('实际到手',Number.isInteger(sale.salePrice) ? price(saleProceeds(sale)) : '—') +
+      button('编辑售出记录','edit-accessory-sale','text-btn',dataAttr('value',sale.id) + ' ' + dataAttr('id',item.id)) + '</section>').join('') : '') +
     itemAction('编辑配件','edit-accessory',item,'primary full') +
     itemAction('删除配件','delete-accessory',item,'secondary full');
 }
 
 function saveAccessory(values) {
+  const previous = accessoryBy(values.id);
+  if (values.id && !previous) return notify('这件配件已移除');
+  const inventory = previous && accessoryInventory(previous);
+  const occupied = inventory ? inventory.borrowed + inventory.sold : 0;
   const name = values.name.trim();
   const amount = parsePrice(values.priceText);
   const quantityInput = values.quantityText.trim();
   const remainingInput = values.remainingText.trim();
   const quantity = Number(quantityInput);
-  const remaining = remainingInput ? Number(remainingInput) : quantity;
+  const remaining = remainingInput ? Number(remainingInput) + occupied : quantity;
   if (!name || name.length > 120) return notify('请填写配件名称');
   if (!Object.prototype.hasOwnProperty.call(accessoryCategories,values.category)) return notify('请选择配件分类');
   if (!/^\d{1,4}$/.test(quantityInput) || quantity < 1) return notify('购入数量须为 1 到 9999 的整数');
-  if ((remainingInput && !/^\d{1,4}$/.test(remainingInput)) || remaining > quantity)
-    return notify('剩余数量须为 0 到购入数量之间的整数');
+  if ((remainingInput && !/^\d{1,4}$/.test(remainingInput)) || remaining > quantity || remaining < occupied)
+    return notify('在手、借出中和已售的合计不能超过购入数量');
   if (Number.isNaN(amount)) return notify('请输入正确的金额，最多两位小数');
   if (values.warranty && values.date && values.warranty < values.date) return notify('保修到期日早于购入日期');
-  const item = {id:values.id || id(),name,category:values.category,quantity,remaining,price:amount,
+  const item = {...previous,id:values.id || id(),name,category:values.category,quantity,remaining,price:amount,
     cover:values.cover || '',createdAt:values.createdAt || Date.now()};
   for (const key of ['compatibility','model','spec','date','channel','location','warranty','note'])
     item[key] = (values[key] || '').trim();
   const accessories = values.id ? state.accessories.map(entry => entry.id === item.id ? item : entry) :
     [item,...state.accessories];
-  if (commit({...state,accessories})) {
+  const loans = state.loans.map(loan => loan.accessoryId === item.id ? {...loan,game:name} : loan);
+  if (commit({...state,accessories,loans})) {
     modal = null;
     if (!values.id) { accessoryCategory = ''; accessoryQuery = ''; }
     render(Boolean(values.id));
     notify(values.id ? '配件已更新' : '配件已添加');
+  }
+}
+
+function accessoryQuantityField(label,values) {
+  return modalField(label,'quantityText',values.quantityText,{inputmode:'numeric',maximum:4});
+}
+
+function accessoryQuantity(value, max) {
+  const text = String(value || '').trim();
+  const quantity = Number(text);
+  return /^\d{1,4}$/.test(text) && quantity > 0 && quantity <= max ? quantity : null;
+}
+
+function openAccessorySale(item, sale) {
+  if (!sale && !accessoryInventory(item).available) return notify('这件配件没有在手库存');
+  showModal('accessory-sale',(sale ? '编辑售出 · ' : '售出 · ') + item.name,{
+    accessoryId:item.id,saleId:sale?.id,quantityText:String(sale?.quantity || 1),
+    priceText:cashInput(sale?.salePrice),saleShipping:cashInput(sale?.saleShipping),
+    saleFeeRate:cashInput(sale ? sale.saleFeeRate : defaultFeeRate),date:sale?.saleDate || today()
+  },modal);
+}
+
+function accessorySaleForm(values) {
+  return '<div class="form-panel">' + accessoryQuantityField('售出数量',values) +
+    modalField('售出总价','priceText',values.priceText,{inputmode:'decimal',maximum:10,placeholder:'这一笔合计'}) +
+    modalField('运费','saleShipping',values.saleShipping,{inputmode:'decimal',maximum:10,placeholder:'我支付的金额（元），可选'}) +
+    feeFields('saleFeeRate',values.saleFeeRate,values.priceText) + modalField('售出日期','date',values.date,{type:'date'}) + '</div>' +
+    button(values.saleId ? '保存修改' : '确认登记售出','save-accessory-sale','primary full') +
+    (values.saleId ? button('取消这笔售出','delete-accessory-sale','secondary full') : '');
+}
+
+function saveAccessorySale(values, remove = false) {
+  const item = accessoryBy(values.accessoryId);
+  const sales = accessorySales(item);
+  const started = sales.find(sale => sale.id === values.saleId);
+  if (!item || (values.saleId && !started)) return notify('找不到这笔配件记录');
+  let updated = sales.filter(sale => sale.id !== values.saleId);
+  if (!remove) {
+    const quantity = accessoryQuantity(values.quantityText,accessoryInventory(item).available + (started?.quantity || 0));
+    if (quantity === null) return notify('售出数量须为整数，且不能超过可用数量');
+    const amounts = readSaleAmounts(values);
+    if (!amounts) return;
+    const sale = {id:started?.id || id(),quantity,...amounts,saleDate:values.date};
+    updated = started ? sales.map(entry => entry.id === sale.id ? sale : entry) : [...sales,sale];
+  }
+  if (commit({...state,accessories:state.accessories.map(entry => entry.id === item.id ? {...entry,sales:updated} : entry)})) {
+    modal = {type:'accessory-detail',title:item.name,values:{item},previous:null};
+    render(true);
+    notify(remove ? '已取消售出' : started ? '售出记录已更新' : '已登记售出');
   }
 }

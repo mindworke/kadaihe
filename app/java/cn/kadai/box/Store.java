@@ -5,7 +5,9 @@ import android.graphics.BitmapFactory;
 import android.util.AtomicFile;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.*;
@@ -60,6 +62,7 @@ final class Store {
 
     private static void validate(JSONObject state, boolean backup) throws JSONException {
         if (backup && state.optInt("version") != 1) throw new JSONException("Unsupported backup version");
+        Map<String,Integer> stockAfterSales = new HashMap<>();
         for (String key : RECORD_GROUPS) {
             if (key.equals("accessories") && !state.has(key)) continue;
             JSONArray list = state.getJSONArray(key);
@@ -76,8 +79,9 @@ final class Store {
                 checkPhoto(entry.optString("cover", ""));
                 if (key.equals("accessories")) {
                     int quantity = boundedInteger(entry, "quantity", 1, 9999);
-                    boundedInteger(entry, "remaining", 0, quantity);
+                    int remaining = boundedInteger(entry, "remaining", 0, quantity);
                     if (!entry.isNull("price")) boundedInteger(entry, "price", 0, 999999999);
+                    stockAfterSales.put(id, validateAccessorySales(entry, remaining));
                     if (!entry.getString("category").matches("console|controller|protection|storage|organizer|other")) {
                         throw new JSONException("Invalid accessory category");
                     }
@@ -101,6 +105,38 @@ final class Store {
                 }
             }
         }
+        JSONArray loans = state.getJSONArray("loans");
+        for (int i = 0; i < loans.length(); i++) {
+            JSONObject loan = loans.getJSONObject(i);
+            if (!loan.isNull("feeRate")) boundedInteger(loan, "feeRate", 0, 10000);
+            if (!loan.has("accessoryId")) continue;
+            String accessoryId = loan.getString("accessoryId");
+            Integer available = stockAfterSales.get(accessoryId);
+            if (available == null || !"out".equals(loan.optString("direction"))) {
+                throw new JSONException("Invalid accessory loan");
+            }
+            int amount = boundedInteger(loan, "quantity", 1, 9999);
+            if (loan.optString("returned").isEmpty()) {
+                if (amount > available) throw new JSONException("Accessory loan exceeds stock");
+                stockAfterSales.put(accessoryId, available - amount);
+            }
+        }
+    }
+
+    private static int validateAccessorySales(JSONObject item, int remaining) throws JSONException {
+        if (!item.has("sales")) return remaining;
+        JSONArray sales = item.getJSONArray("sales");
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < sales.length(); i++) {
+            JSONObject sale = sales.getJSONObject(i);
+            String id = sale.getString("id");
+            if (id.isEmpty() || id.length() > 64 || !ids.add(id)) throw new JSONException("Invalid accessory sale ID");
+            remaining -= boundedInteger(sale, "quantity", 1, remaining);
+            if (!sale.isNull("salePrice")) boundedInteger(sale, "salePrice", 0, 999999999);
+            if (!sale.isNull("saleShipping")) boundedInteger(sale, "saleShipping", 0, 999999999);
+            if (!sale.isNull("saleFeeRate")) boundedInteger(sale, "saleFeeRate", 0, 10000);
+        }
+        return remaining;
     }
 
     private static int boundedInteger(JSONObject entry, String key, int min, int max) throws JSONException {

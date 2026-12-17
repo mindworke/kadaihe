@@ -9,7 +9,7 @@ const tableColumns = [
   ['person','借还对象'], ['start','借用日期'], ['due','应还日期'], ['returned','归还日期'], ['rent','租金'], ['shipping','运费'],
   ['accessoryCategory','配件分类'], ['model','型号或版本'], ['spec','规格'], ['quantity','购入数量'],
   ['remaining','剩余数量'], ['warranty','保修到期'], ['saleFeeRate','平台服务费率（%）'], ['saleServiceFee','平台服务费（元）'],
-  ['genre','游戏分类']
+  ['genre','游戏分类'], ['transactionQuantity','流转数量']
 ];
 const csvAliases = {
   '游戏名':'name','卡带名称':'name','名称':'name','title':'name','name':'name',
@@ -43,12 +43,19 @@ function makeCollectionCsv(data) {
   }
   for (const loan of data.loans) {
     const item = itemsById.get(loan.itemId);
-    rows.push({...loan,kind:loan.direction === 'in' ? '借入' : '借出',name:loan.game,
-      number:item?.number,platform:platforms[platformOf(item || loan)],rent:cashInput(loan.rent),shipping:cashInput(loan.shipping)});
+    rows.push({...loan,kind:loan.accessoryId ? '配件借出' : loan.direction === 'in' ? '借入' : '借出',name:loan.game,
+      number:item?.number,platform:loan.accessoryId ? '' : platforms[platformOf(item || loan)],
+      rent:cashInput(loan.rent),shipping:cashInput(loan.shipping),transactionQuantity:loan.accessoryId ? loan.quantity : '',
+      saleFeeRate:cashInput(loan.feeRate),saleServiceFee:cashInput(serviceFee(loan.rent,loan.feeRate))});
   }
   for (const item of data.accessories || []) {
     rows.push({...item,kind:'配件',platform:item.compatibility,accessoryCategory:accessoryCategories[item.category],
-      price:cashInput(item.price)});
+      price:cashInput(item.price),remaining:accessoryInventory(item,data.loans).available});
+    for (const sale of accessorySales(item)) {
+      rows.push({...sale,kind:'配件售出',name:item.name,platform:item.compatibility,transactionQuantity:sale.quantity,
+        salePrice:cashInput(sale.salePrice),saleShipping:cashInput(sale.saleShipping),
+        saleFeeRate:cashInput(sale.saleFeeRate),saleServiceFee:cashInput(saleServiceFee(sale))});
+    }
   }
   return '\uFEFF' + tableColumns.map(([,label]) => csvCell(label)).join(',') + '\r\n' +
     rows.map(row => tableColumns.map(([key]) => csvCell(row[key],key)).join(',')).join('\r\n') + '\r\n';
@@ -116,7 +123,6 @@ function csvCard(values) {
   if ([price,salePrice,saleShipping].some(Number.isNaN)) throw new Error('价格或售出运费格式有误');
   const saleFeeRate = parseSaleFeeRate(values.saleFeeRate);
   if (Number.isNaN(saleFeeRate)) throw new Error('平台服务费率须为 0% 到 100%，最多两位小数');
-  if (saleFeeRate > 0 && salePrice === null) throw new Error('计算平台服务费需要售出价');
   const date = csvDate(values.date), saleDate = csvDate(values.saleDate);
   if (date === null || saleDate === null) throw new Error('日期格式有误');
   const condition = values.condition || (conditions.includes(values.state) ? values.state : '');
