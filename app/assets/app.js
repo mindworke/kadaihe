@@ -308,7 +308,7 @@ function art(item, extra = '') {
   const source = imageUrl(item.cover);
   return '<span class="art ' + tone(item.name) + ' ' + extra + (libraryCoverPath(item) ? ' library-cover' : '') + '">' +
     (source ? '<img src="' + e(source) + '" alt="" draggable="false">' :
-      '<span class="art-mark">' + icon('cartridge', 28) + '</span><span class="art-name">' + e(item.name) + '</span>') +
+      '<span class="art-mark">' + icon(item.category ? 'accessory' : 'cartridge', 28) + '</span><span class="art-name">' + e(item.name) + '</span>') +
     '</span>';
 }
 function coverSideBounds(cover) {
@@ -393,16 +393,23 @@ function tags(item) {
 function grid(items, columns, showSaleBalance = false) {
   return '<div class="cover-grid card-grid columns-' + columns + '">' + items.map(item => {
     const balance = showSaleBalance ? saleBalance(item) : null;
+    const accessory = Boolean(item.accessoryId);
+    const typeLabel = accessory ? accessoryCategories[item.category] + ' · ' + item.quantity + ' 件' : '';
     const horizontal = collectionType(item) === 'digital' && !libraryCoverPath(item);
+    const badges = accessory ? '<span class="tag region">' + e(typeLabel) + '</span>' :
+      (platformOf(item) === 'ns2' ? '<span class="tag platform-tag">NS2</span>' : '') + tags(item);
     const cover = '<span class="cover-top">' + art(item, horizontal ? 'digital-tile-art' : '') +
-      (columns === 1 ? '' : (platformOf(item) === 'ns2' ? '<span class="tag platform-tag">NS2</span>' : '') + tags(item)) + '</span>';
+      (columns === 1 ? '' : badges) + '</span>';
     const title = '<span class="cover-title">' + e(item.name) + '</span>';
     const sale = balance ? '<span class="sale-balance ' + balance.tone + '">' + e(balance.label) + '</span>' : '';
-    if (columns !== 1) return button(cover + title + sale,'detail','cover-tile',coverMenuAttrs('item',item));
-    const version = [platforms[platformOf(item)],item.region && item.region + '版',item.condition].filter(Boolean).join(' · ');
+    const action = accessory ? 'accessory-sale-detail' : 'detail';
+    const attrs = accessory ? dataAttr('id',item.accessoryId) + ' ' + dataAttr('value',item.id) : coverMenuAttrs('item',item);
+    if (columns !== 1) return button(cover + title + sale,action,'cover-tile',attrs);
+    const version = accessory ? typeLabel :
+      [platforms[platformOf(item)],item.region && item.region + '版',item.condition].filter(Boolean).join(' · ');
     const info = '<span class="cover-list-description">' + title + '<small>' + e(version) + '</small>' +
       (balance ? sale : '<small>购入 ' + price(item.price) + '</small>') + '</span>';
-    return button(cover + info,'detail','cover-tile',coverMenuAttrs('item',item));
+    return button(cover + info,action,'cover-tile',attrs);
   }).join('') + '</div>';
 }
 function empty(symbol, text, sub = '', actions = '') {
@@ -1029,14 +1036,14 @@ function loanTile(loan, historical = false, linkPerson = true) {
   const due = days < 0 ? '逾期 ' + -days + ' 天' : days === 0 ? '今天应还' : '剩余 ' + days + ' 天';
   const edit = itemAction('编辑',borrowing ? 'edit-borrow' : 'edit-loan',loan,'text-btn return-btn');
   const person = (borrowing ? '借自 ' : '借给 ') + e(loan.person) + ' · ' +
-    (accessory ? '配件 ' + loan.quantity + ' 件' : platforms[platformOf(item)]);
+    (accessory ? e(accessoryCategories[accessory.category]) + ' ' + loan.quantity + ' 件' : platforms[platformOf(item)]);
   const personLine = linkPerson && loan.person ?
     button(person + icon('right',14),'person-loans','loan-person',dataAttr('value',personKey(loan.person))) :
     '<div class="muted">' + person + '</div>';
   const returnAction = historical || upcoming ? '' : itemAction('登记归还','return',loan,'text-btn return-btn');
   return '<article class="panel loan-card">' + art(item, 'loan-art') + '<div class="loan-copy">' +
     '<h2>' + e(item.name) + '</h2>' + personLine +
-    (linkPerson && !borrowing ? '' : '<div class="muted">' + (borrowing ? '借入 ' : '借出 ') +
+    (linkPerson && !borrowing && !accessory ? '' : '<div class="muted">' + (borrowing ? '借入 ' : '借出 ') +
       e(dateLabel(loan.start)) + '</div>') +
     (historical ? '<div class="muted">' + (borrowing ? '已归还对方 ' : '对方已归还 ') + e(dateLabel(loan.returned)) + '</div>' :
       '<span class="badge ' + (!upcoming && days <= 0 ? 'urgent' : '') + '">' + (upcoming ? '待借入' : due) + '</span>' +
@@ -1137,9 +1144,10 @@ function flow() {
     mode === value ? 'active' : '', dataAttr('value',value) + ' aria-pressed="' + (mode === value) + '"')).join('') + '</div>';
   let body;
   if (mode === 'sold') {
-    const sold = soldItems();
+    const sold = [...soldItems(),...state.accessories.flatMap(accessorySaleEntries)]
+      .sort((a,b) => String(b.saleDate || '').localeCompare(String(a.saleDate || '')));
     body = soldSummary(sold) + (sold.length ? grid(sold,state.preferences.soldLayout,true) :
-      empty('box','暂无已售卡带','可从详情页登记售出价、运费和日期。'));
+      empty('box','暂无售出记录','可从卡带、主机或配件的详情页登记售出。'));
   } else {
     const borrowing = mode === 'in';
     const entries = loansFor(mode);
@@ -1147,7 +1155,7 @@ function flow() {
     const count = entries.length - active.length;
     body = loanSummary(entries,borrowing) + button('按人查看 ' + icon('right',16),'loan-contacts','secondary full') +
       (active.length ? active.map(loan => loanTile(loan)).join('') :
-        empty('transfer',borrowing ? '暂无借入的卡带' : '暂无借出的卡带'));
+        empty('transfer',borrowing ? '暂无借入的卡带' : '暂无借出记录'));
     body += button(icon('plus',18) + (borrowing ? ' 登记借入' : ' 登记借出'),
       borrowing ? 'borrow' : 'pick-loan','secondary full') +
       '<section class="panel form-panel">' +
@@ -1202,6 +1210,9 @@ function modalContents() {
     case 'accessory-sale':
       html = accessorySaleForm(values);
       break;
+    case 'accessory-sale-detail':
+      html = accessorySaleDetails(values);
+      break;
     case 'delete-accessory-sale':
       html = removalConfirmation('取消登记这笔售出并将对应件数恢复为在手？','confirm-delete-accessory-sale');
       break;
@@ -1252,7 +1263,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.22</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.23</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1877,9 +1888,12 @@ function saveLoan(values) {
     }
     return;
   }
-  if (commit({...state,loans})) {
-    modal = modal.previous || null;
-    render(true);
+  const newAccessoryLoan = accessory && !existing;
+  const preferences = newAccessoryLoan ? {...state.preferences,flowMode:'out',resumeFlow:true} : state.preferences;
+  if (commit({...state,loans,preferences})) {
+    if (newAccessoryLoan) { page = 'flow'; mode = 'out'; modal = null; }
+    else modal = modal.previous || null;
+    render(!newAccessoryLoan);
     notify(existing ? '借还记录已更新' : borrowing ? '已登记借入' : '已登记借出');
   }
 }
@@ -2044,7 +2058,7 @@ app.addEventListener('click', event => {
     case 'delete-accessory': {
       const target = accessoryBy(itemId);
       if (!target) break;
-      if (action === 'accessory-detail') showModal('accessory-detail',target.name,{item:target});
+      if (action === 'accessory-detail') showModal('accessory-detail',target.name,{item:target},modal);
       if (action === 'edit-accessory') openAccessoryEditor(target);
       if (action === 'delete-accessory') {
         if (accessoryInventory(target).borrowed) notify('请先归还借出的配件');
@@ -2070,6 +2084,11 @@ app.addEventListener('click', event => {
     case 'sell-accessory': {
       const target = accessoryBy(itemId);
       if (target) openAccessorySale(target);
+      break;
+    }
+    case 'accessory-sale-detail': {
+      const target = accessoryBy(itemId);
+      if (target) showModal('accessory-sale-detail','售出 · ' + target.name,{accessoryId:itemId,saleId:value});
       break;
     }
     case 'edit-accessory-sale': {
