@@ -820,6 +820,15 @@ const server = http.createServer(async (request, response) => {
     await prefAction('save-accessory-sale');
     assert.equal(await prefsPage.locator('.segments button.active').innerText(),'已售');
     assert.match(await prefsPage.locator('.sold-metrics').innerText(),/¥88\.80/);
+    await prefTab('stats');
+    assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥400');
+    const accessorySummary = prefsPage.locator('.accessory-summary .info-row');
+    assert.deepEqual(await accessorySummary.locator('span').allTextContents(),
+      ['配件购入金额','配件在手','配件借出回血','配件售出回血','配件净投入','卡带与配件总投入']);
+    assert.deepEqual(await accessorySummary.locator('strong').allTextContents(),
+      ['¥2,580','4 件','¥91.40','¥188.80','¥2,299.80','¥2,699.80']);
+    await prefsPage.screenshot({path:'build/ui-accessory-stats.png'});
+    await prefTab('flow');
     const accessorySale = prefsPage.locator('[data-action="accessory-sale-detail"]').filter({hasText:'多件手柄'});
     assert.match(await accessorySale.innerText(),/手柄 · 1 件.*赚 88\.80 元/s);
     await accessorySale.click();
@@ -861,6 +870,9 @@ const server = http.createServer(async (request, response) => {
     await prefAction('delete-accessory-sale');
     await prefAction('confirm-delete-accessory-sale');
     assert.equal(await accessorySale.count(),0);
+    await prefTab('stats');
+    assert.deepEqual(await accessorySummary.locator('strong').allTextContents(),
+      ['¥2,580','7 件','¥91.40','¥0','¥2,488.60','¥2,888.60']);
     await prefTab('library');
     assert.match(await accessoryCard.innerText(),/在手 3 \/ 3 件/);
     const consoleCard = prefsPage.locator('.accessory-card').filter({hasText:'D 主机'});

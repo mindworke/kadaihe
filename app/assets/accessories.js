@@ -39,12 +39,14 @@ function accessoryInventory(item, loans = state.loans) {
 
 function accessoryMetrics() {
   const month = today().slice(0,7);
-  return state.accessories.reduce((totals, item) => ({
+  const totals = state.accessories.reduce((totals, item) => ({
     count:totals.count + accessoryInventory(item).available,
     cost:totals.cost + (item.price ?? 0),
     added:totals.added + (item.date?.startsWith(month) ? item.quantity : 0),
     sold:totals.sold + accessorySales(item).reduce((sum,sale) => sum + saleProceeds(sale),0)
-  }),{count:0,cost:0,added:0,sold:0,lent:loanTotals(state.loans.filter(loan => loan.accessoryId),false).total});
+  }),{count:0,cost:0,added:0,sold:0});
+  const lent = loanTotals(state.loans.filter(loan => loan.accessoryId),false).total;
+  return {...totals,lent,net:totals.cost - lent - totals.sold};
 }
 
 function accessoryImage(item, className, description = '') {
@@ -96,7 +98,7 @@ function accessoryList() {
 
 function accessoriesScreen() {
   const totals = accessoryMetrics();
-  const metrics = [['配件投入',price(totals.cost)],['在手件数',totals.count + ' 件'],['本月新增','+' + totals.added]];
+  const metrics = [['配件购入',price(totals.cost)],['在手件数',totals.count + ' 件'],['本月新增','+' + totals.added]];
   const categories = [['','全部'],...Object.entries(accessoryCategories)];
   return header(libraryTitles.accessories,{actions:iconButton('settings','设置与备份','settings')}) +
     '<main class="view library-view"><div class="content">' + libraryTabs() +

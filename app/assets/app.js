@@ -1013,7 +1013,7 @@ function statistics() {
       row('借出回血',price(finance.lent)) + row('已售回血',price(finance.sold)),'purchase-summary') +
     section('配件投入',row('配件购入金额',price(accessories.cost)) + row('配件在手',accessories.count + ' 件') +
       row('配件借出回血',price(accessories.lent)) + row('配件售出回血',price(accessories.sold)) +
-      row('卡带与配件总投入',price(finance.total + accessories.cost - accessories.lent - accessories.sold))) +
+      row('配件净投入',price(accessories.net)) + row('卡带与配件总投入',price(finance.total + accessories.net)),'accessory-summary') +
     section('区域分布', '<div class="distribution"><div class="donut" aria-hidden="true"' +
       (items.length ? ' style="background:conic-gradient(' + gradient + ')"' : '') + '></div><div class="legend">' +
       regionList.map((region,i) => (i < 4 || counts[i] ? '<div><i style="background:' + regionColors[i] + '"></i><span>' + region +
@@ -1263,7 +1263,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.23</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.24</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
