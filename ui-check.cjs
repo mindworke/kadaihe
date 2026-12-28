@@ -137,6 +137,34 @@ const server = http.createServer(async (request, response) => {
       await action('toggle-detail-cover');
       await action('back');
     }
+    const firstGenPhoto = '01234567-89ab-4cde-8012-3456789abcd1.jpg';
+    const firstGenImage = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'),{width:400,height:300});
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0,0,400,300);
+      context.fillStyle = '#406c9c';
+      context.fillRect(100,0,190,300);
+      context.fillStyle = '#d5d5d5';
+      context.fillRect(290,0,10,300);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.route('**/photos/' + firstGenPhoto,route =>
+      route.fulfill({contentType:'image/png',body:Buffer.from(firstGenImage,'base64')}));
+    for (const coverSource of ['/covers/switch/test.png',undefined]) {
+      await page.evaluate(({cover,coverSource}) => Object.assign(state.items.find(item => item.id === 'sample-item-1'),
+        {cover,coverSource}),{cover:firstGenPhoto,coverSource});
+      await action('detail','[data-id="sample-item-1"]');
+      await page.waitForFunction(() => document.querySelector('.standing-card-label img').style.getPropertyValue('--sticker-width'));
+      const right = await shell.locator('img').evaluate(cover => {
+        const style = getComputedStyle(cover);
+        return (parseFloat(getComputedStyle(cover.parentElement).width) - parseFloat(style.left)) / parseFloat(style.width);
+      });
+      assert.ok(right > 0.71 && right <= 0.725,'Switch sticker crop should exclude the light box edge, got ' + right);
+      await action('back');
+    }
+    await page.evaluate(() => Object.assign(state.items.find(item => item.id === 'sample-item-1'),
+      {cover:'sample1',coverSource:undefined}));
     for (const coverSource of ['/covers/switch2/test.png',undefined]) {
       await page.evaluate(({cover,coverSource}) => Object.assign(state.items.find(item => item.id === 'sample-item-4'),
         {cover,coverSource,condition:'数字版'}),{cover:paddedPhoto,coverSource});

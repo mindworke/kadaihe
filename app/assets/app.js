@@ -311,7 +311,7 @@ function art(item, extra = '') {
       '<span class="art-mark">' + icon(item.category ? 'accessory' : 'cartridge', 28) + '</span><span class="art-name">' + e(item.name) + '</span>') +
     '</span>';
 }
-function coverSideBounds(cover) {
+function coverSideBounds(cover, trimBoxEdge = false) {
   const sample = document.createElement('canvas');
   sample.width = 256;
   sample.height = 96;
@@ -336,6 +336,24 @@ function coverSideBounds(cover) {
   while (left < right && blankColumn(left)) left++;
   while (right > left && blankColumn(right - 1)) right--;
   if (right - left < sample.width / 4) return {left:0,right:1};
+  // Padded Switch box scans can include a narrow light grey edge inside the white margin.
+  if (trimBoxEdge && left >= sample.width * .15 && right <= sample.width * .85) {
+    const middle = sample.height / 4;
+    const limit = Math.floor((right - left) * .09);
+    let edge = right;
+    while (right - edge < limit) {
+      let light = 0;
+      for (let y = middle; y < sample.height - middle; y++) {
+        const i = (y * sample.width + edge - 1) * 4;
+        const low = Math.min(pixels[i],pixels[i + 1],pixels[i + 2]);
+        const high = Math.max(pixels[i],pixels[i + 1],pixels[i + 2]);
+        if (pixels[i + 3] > 16 && low >= 175 && high - low <= 18) light++;
+      }
+      if (light < middle * 2 * .9) break;
+      edge--;
+    }
+    if (right - edge >= 2 && right - edge < limit) right = edge;
+  }
   // Round into the artwork to remove the blended edge of a resampled white border.
   left = left >= 2 ? left + 1 : 0;
   right = right <= sample.width - 2 ? right - 1 : sample.width;
@@ -347,7 +365,7 @@ function fitStandingCover(cover) {
   const slot = getComputedStyle(cover.parentElement);
   const slotAspect = parseFloat(slot.width) / parseFloat(slot.height);
   if (!Number.isFinite(slotAspect) || slotAspect <= 0) return;
-  const {left,right} = coverSideBounds(cover);
+  const {left,right} = coverSideBounds(cover,Boolean(cover.closest('.standing-card.ns1')));
   const artCenter = (left + right) / 2;
   const widthFactor = Math.max(1 / (right - left),cover.naturalWidth / cover.naturalHeight / slotAspect);
   cover.style.setProperty('--sticker-width',widthFactor * 100 + '%');
@@ -1263,7 +1281,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.24</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.25</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
