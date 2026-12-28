@@ -93,6 +93,10 @@ final class Store {
                     }
                 }
                 if (key.equals("items")) {
+                    if (!entry.isNull("presalePrice")) boundedInteger(entry, "presalePrice", 0, 999999999);
+                    checkOptionalText(entry, "presalePlatform", 80);
+                    checkOptionalText(entry, "presaleNote", 500);
+                    checkOptionalText(entry, "salePlatform", 80);
                     if (entry.has("pastPurchases")) {
                         JSONArray history = entry.getJSONArray("pastPurchases");
                         for (int j = 0; j < history.length(); j++) history.getJSONObject(j);
@@ -120,6 +124,14 @@ final class Store {
                 if (amount > available) throw new JSONException("Accessory loan exceeds stock");
                 stockAfterSales.put(accessoryId, available - amount);
             }
+        }
+    }
+
+    private static void checkOptionalText(JSONObject entry, String key, int maxLength) throws JSONException {
+        if (entry.isNull(key)) return;
+        Object value = entry.opt(key);
+        if (!(value instanceof String) || ((String) value).length() > maxLength) {
+            throw new JSONException("Invalid text: " + key);
         }
     }
 

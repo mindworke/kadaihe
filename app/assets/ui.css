@@ -370,7 +370,6 @@ h2 { font-size: 17px; font-weight: 740; }
 .accessory-toolbar > button { flex: none; }
 .accessory-categories { display: flex; flex-wrap: wrap; gap: 6px; }
 .accessory-categories .chip { min-height: 38px; }
-.accessory-list { display: grid; gap: 8px; }
 .accessory-card { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px; text-align: start; }
 .accessory-thumb, .accessory-mini, .accessory-photo-preview {
   flex: none; display: grid; place-items: center; overflow: hidden; color: var(--accent-2); background: var(--soft);
@@ -383,6 +382,17 @@ h2 { font-size: 17px; font-weight: 740; }
 .accessory-copy { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .accessory-copy small { color: var(--muted); font-size: 12px; }
 .accessory-value { flex: none; display: flex; gap: 3px; align-items: center; color: var(--accent-2); font-size: 14px; }
+.accessory-list:not(.columns-1) .accessory-card { flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.accessory-list:not(.columns-1) .accessory-thumb { width: 100%; height: auto; aspect-ratio: 1.15; }
+.accessory-list:not(.columns-1) .accessory-thumb img { object-fit: contain; }
+.accessory-list:not(.columns-1) .accessory-value { justify-content: space-between; overflow-wrap: anywhere; }
+.accessory-list.columns-3 .accessory-card { padding: 6px; font-size: 13px; }
+.accessory-list.columns-3 .accessory-copy small { font-size: 11px; }
+.presale-list { display: grid; gap: 8px; }
+.presale-note { margin: 7px 3px 0; }
+.presale-list .art.loan-art { width: 54px; height: 66px; }
+.presale-list .accessory-value { max-width: 34%; overflow-wrap: anywhere; }
+.presale-list .accessory-value svg { flex: none; }
 .accessory-extra { padding-block: 6px; }
 .accessory-extra summary { cursor: pointer; font-size: 14px; font-weight: 730; padding: 10px 0; }
 .loan-card { display: flex; gap: 11px; align-items: center; padding: 9px; }

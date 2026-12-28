@@ -9,7 +9,8 @@ const tableColumns = [
   ['person','借还对象'], ['start','借用日期'], ['due','应还日期'], ['returned','归还日期'], ['rent','租金'], ['shipping','运费'],
   ['accessoryCategory','配件分类'], ['model','型号或版本'], ['spec','规格'], ['quantity','购入数量'],
   ['remaining','剩余数量'], ['warranty','保修到期'], ['saleFeeRate','平台服务费率（%）'], ['saleServiceFee','平台服务费（元）'],
-  ['genre','游戏分类'], ['transactionQuantity','流转数量']
+  ['genre','游戏分类'], ['transactionQuantity','流转数量'], ['presalePrice','预售价'], ['presalePlatform','预售平台'],
+  ['presaleNote','预售备注'], ['salePlatform','出售平台']
 ];
 const csvAliases = {
   '游戏名':'name','卡带名称':'name','名称':'name','title':'name','name':'name',
@@ -36,7 +37,7 @@ function makeCollectionCsv(data) {
     }
     rows.push({...item,...common,kind:'卡带',status:csvStatus[item.status] || csvStatus.owned,
       price:cashInput(item.price),salePrice:cashInput(item.salePrice),saleShipping:cashInput(item.saleShipping),
-      saleFeeRate:cashInput(item.saleFeeRate),saleServiceFee:cashInput(saleServiceFee(item))});
+      saleFeeRate:cashInput(item.saleFeeRate),saleServiceFee:cashInput(saleServiceFee(item)),presalePrice:cashInput(item.presalePrice)});
   }
   for (const wish of data.wishes) {
     rows.push({...wish,kind:'心愿',platform:platforms[platformOf(wish)],target:cashInput(wish.target),reference:cashInput(wish.reference)});
@@ -120,7 +121,8 @@ function csvCard(values) {
   const status = Object.keys(csvStatus).find(key => csvStatus[key] === statusLabel) || (['已出','售出'].includes(statusLabel) ? 'sold' : 'owned');
   const price = amount(values.price), salePrice = amount(values.salePrice);
   const saleShipping = amount(values.saleShipping || (status === 'sold' ? values.shipping : ''));
-  if ([price,salePrice,saleShipping].some(Number.isNaN)) throw new Error('价格或售出运费格式有误');
+  const presalePrice = amount(values.presalePrice);
+  if ([price,salePrice,saleShipping,presalePrice].some(Number.isNaN)) throw new Error('价格或售出运费格式有误');
   const saleFeeRate = parseSaleFeeRate(values.saleFeeRate);
   if (Number.isNaN(saleFeeRate)) throw new Error('平台服务费率须为 0% 到 100%，最多两位小数');
   const date = csvDate(values.date), saleDate = csvDate(values.saleDate);
@@ -130,6 +132,7 @@ function csvCard(values) {
   if (!Number.isInteger(progress) || progress < 0 || progress > 100) throw new Error('游玩进度应为 0 到 100');
   const text = (key,limit) => (values[key] || '').slice(0,limit);
   return {name:gameTitle(name),platform,region,price,date,status,salePrice,saleShipping,saleFeeRate,saleDate,progress,
+    presalePrice,presalePlatform:text('presalePlatform',80),presaleNote:text('presaleNote',500),salePlatform:text('salePlatform',80),
     channel:text('channel',120),condition:condition.slice(0,40),quality:text('quality',40),location:text('location',80),
     series:gameTitle(text('series',60)),genre:gameGenres.includes(values.genre) ? values.genre : '',
     barcode:text('barcode',101).replace(/^'(?=\d+$)/,''),note:text('note',1000),cover:'',photos:[]};

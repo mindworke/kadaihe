@@ -214,7 +214,7 @@ const server = http.createServer(async (request, response) => {
     assert.deepEqual(await loanAmounts(),['¥15','¥15','¥0']);
     assert.match(await page.locator('.loan-card').first().innerText(),/租金 ¥15/);
     assert.equal(await page.locator('.wish-card').count(),0);
-    assert.deepEqual(await page.locator('.segments button').allTextContents(),['借入','借出','已售']);
+    assert.deepEqual(await page.locator('.segments button').allTextContents(),['借入','借出','预售','已售']);
     await page.screenshot({path:'build/ui-flow.png'});
     await pickGroup('flow-mode','in');
     assert.match(await page.locator('.loan-card').innerText(),/月光咖啡馆.*借自 小林.*租金 ¥35\.50/s);
@@ -479,7 +479,7 @@ const server = http.createServer(async (request, response) => {
         rounded:saleServiceFee({salePrice:84,saleFeeRate:parseSaleFeeRate('０．６％')})};
     });
     assert.match(roundTrip.csv,/"平台服务费率（%）","平台服务费（元）"/);
-    assert.match(roundTrip.csv,/"0.6","0.6","",""\r\n/);
+    assert.match(roundTrip.csv,/"0.6","0.6",(?:"",){5}""\r\n/);
     assert.equal(roundTrip.rate,60);
     assert.equal(roundTrip.net,9440);
     assert.equal(roundTrip.rounded,1);
@@ -748,6 +748,21 @@ const server = http.createServer(async (request, response) => {
     assert.equal(await prefsPage.locator('h1').innerText(),'主机和配件仓');
     const accessoryNames = () => prefsPage.locator('.accessory-copy > strong').allTextContents();
     assert.deepEqual(await accessoryNames(),['A 手柄','C 保护壳','B 存储卡','D 主机']);
+    const accessoryColumns = () => prefsPage.locator('.accessory-list').evaluate(list =>
+      getComputedStyle(list).gridTemplateColumns.split(' ').length);
+    const layoutButton = await prefsPage.locator('.layout-trigger').boundingBox();
+    const navigationBar = await prefsPage.locator('.tabbar').boundingBox();
+    assert.ok(layoutButton.x < 30 && navigationBar.y - layoutButton.y - layoutButton.height < 20 &&
+      layoutButton.y + layoutButton.height <= navigationBar.y);
+    assert.equal(await accessoryColumns(),1);
+    for (const columns of [2,3]) {
+      await prefAction('toggle-layout');
+      await prefChoice('select-layout',String(columns));
+      assert.equal(await accessoryColumns(),columns);
+    }
+    await prefsPage.reload();
+    assert.equal(await accessoryColumns(),3);
+    await prefsPage.screenshot({path:'build/ui-accessory-grid.png'});
     for (const [order,names] of [
       ['old',['B 存储卡','C 保护壳','A 手柄','D 主机']],
       ['name',['A 手柄','B 存储卡','C 保护壳','D 主机']],
@@ -916,6 +931,57 @@ const server = http.createServer(async (request, response) => {
     await prefAction('save-return');
     await prefTab('library');
     assert.match(await consoleCard.innerText(),/在手 1 \/ 1 件/);
+
+    await prefTab('flow');
+    await prefChoice('flow-mode','presale');
+    const presaleButton = target => prefsPage.locator('[data-action="edit-presale"]').filter({hasText:target});
+    const presaleAmounts = () => prefsPage.locator('.presale-metrics strong').allTextContents();
+    assert.equal(await prefsPage.locator('[data-action="edit-presale"]').count(),2);
+    assert.equal(await presaleButton('星野邮局').count(),0);
+    assert.deepEqual(await presaleAmounts(),['¥0','0 张','2 张']);
+    await presaleButton('山间列车').click();
+    await accessoryField('priceText').fill('120.567');
+    await prefAction('save-presale');
+    assert.match(await prefsPage.locator('#toast').innerText(),/有效的预售价/);
+    await accessoryField('priceText').fill('120.50');
+    await accessoryField('platform').fill('闲鱼');
+    await accessoryField('note').fill('带盒');
+    await prefAction('save-presale');
+    await presaleButton('雾岛物语').click();
+    await accessoryField('priceText').fill('80');
+    await accessoryField('platform').fill('线下交易');
+    await prefAction('save-presale');
+    assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
+    await prefsPage.getByText('按出售平台查看',{exact:true}).click();
+    assert.match(await prefsPage.locator('.flow-content details').innerText(),/闲鱼\s*¥120\.50.*线下交易\s*¥80/s);
+    await prefsPage.locator('#toast.visible').waitFor({state:'hidden'});
+    await prefsPage.screenshot({path:'build/ui-presale.png'});
+    await prefsPage.locator('#presale-search').fill('闲鱼');
+    assert.equal(await prefsPage.locator('[data-action="edit-presale"]').count(),1);
+    assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
+    await prefsPage.reload();
+    assert.equal(await prefsPage.locator('.segments button.active').innerText(),'预售');
+    assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
+    const presaleBackup = await prefsPage.evaluate(() => {
+      const current = state;
+      const exported = parseCollectionCsv(makeCollectionCsv(current)).cards.find(item => item.name === '山间列车');
+      const restored = shape(JSON.parse(JSON.stringify(current))).items.find(item => item.id === 'expensive');
+      return [exported,restored].map(item => [item.presalePrice,item.presalePlatform,item.presaleNote]);
+    });
+    assert.deepEqual(presaleBackup,[[12050,'闲鱼','带盒'],[12050,'闲鱼','带盒']]);
+    await prefTab('stats');
+    assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥400');
+    await prefTab('flow');
+    await presaleButton('山间列车').click();
+    await prefAction('sell-presale');
+    assert.equal(await accessoryField('priceText').inputValue(),'120.5');
+    assert.equal(await accessoryField('salePlatform').inputValue(),'闲鱼');
+    await prefAction('save-sell');
+    assert.equal(await presaleButton('山间列车').count(),0);
+    assert.deepEqual(await presaleAmounts(),['¥80','1 张','0 张']);
+    await prefChoice('flow-mode','sold');
+    await prefAction('detail','[data-id="expensive"]');
+    assert.match(await prefsPage.locator('.detail-content').innerText(),/出售平台\s*闲鱼/);
 
     const titlePage = await browser.newPage({viewport:{width:320,height:750},isMobile:true,hasTouch:true});
     const longTitles = ['塞尔达传说 王国之泪 Nintendo Switch 2 Edition 收藏版',

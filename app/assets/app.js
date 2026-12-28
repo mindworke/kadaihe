@@ -58,9 +58,9 @@ const sortMenus = {
   'wish-sort':{preference:'wishSort',choices:wishOrders,title:'心愿单排序',apply:'apply-wish-sort'},
   'accessory-sort':{preference:'accessorySort',choices:accessoryOrders,title:'主机和配件排序',apply:'apply-accessory-sort'}
 };
-const flowSections = [['in','借入'],['out','借出'],['sold','已售']];
+const flowSections = [['in','借入'],['out','借出'],['presale','预售'],['sold','已售']];
 const layoutOptions = [[1,'单栏'],[2,'双列'],[3,'三列']];
-const defaultLayouts = {collectionLayout:3,wishLayout:1,soldLayout:3};
+const defaultLayouts = {collectionLayout:3,wishLayout:1,soldLayout:3,accessoryLayout:1};
 const defaultPreferences = {collectionSort:'new',wishSort:'old',accessorySort:'new',flowMode:'out',resumeFlow:false,librarySection:'games',
   ...defaultLayouts};
 
@@ -101,6 +101,7 @@ let mode = state.preferences.flowMode;
 let filters = {};
 let search = false;
 let query = '';
+let presaleQuery = '';
 let libraryScroll = 0;
 let toastTimer = 0;
 const undoBar = document.querySelector('#undo-removal');
@@ -912,6 +913,7 @@ function detail() {
       '</div>') +
     (item.note ? section('备注','<p class="note">' + e(item.note) + '</p>') : '') +
     (item.status === 'sold' ? section('售出记录',row('售出价',price(item.salePrice)) +
+      (item.salePlatform ? row('出售平台',item.salePlatform) : '') +
       row('售出运费',price(item.saleShipping)) +
       row('平台服务费',serviceFee === null ? '—' : price(serviceFee) + '（' + cashInput(item.saleFeeRate) + '%）') +
       row('实际到手',Number.isInteger(item.salePrice) ? price(saleProceeds(item)) : '—') +
@@ -1157,6 +1159,45 @@ function soldSummary(items) {
     (amount < 0 ? '−' + price(-amount) : price(amount)) + '</strong></div>').join('') + '</div>' +
     (missing ? '<p class="muted sold-summary-note">' + missing + ' 条记录待补价格，补齐后计入盈亏。</p>' : '') + '</section>';
 }
+function isPresaleCard(item) { return isOwned(item) && collectionType(item) === 'physical'; }
+function presaleCards() { return state.items.filter(isPresaleCard).sort(recentPurchase); }
+function presaleList(items) {
+  const search = lower(gameTitle(presaleQuery));
+  const visible = items.filter(item => !search || [item.name,item.presalePlatform,item.barcode]
+    .some(value => lower(gameTitle(value)).includes(search)));
+  if (!visible.length) return empty('search','没找到符合条件的实体卡带');
+  const lent = new Set(loansFor('out').filter(loan => !loan.returned).map(loan => loan.itemId));
+  return '<div class="presale-list">' + visible.map(item => {
+    const version = [platforms[platformOf(item)],item.region && item.region + '版',item.condition,
+      lent.has(item.id) && '借出中'].filter(Boolean).join(' · ');
+    return itemAction(art(item,'loan-art') + '<span class="accessory-copy"><strong>' + e(item.name) + '</strong><small>' +
+      e(version) + '</small><small>' + e(item.presalePlatform || '平台未填') + '</small></span>' +
+      '<span class="accessory-value"><strong>' + (Number.isInteger(item.presalePrice) ? price(item.presalePrice) : '待估价') +
+      '</strong>' + icon('right',15) + '</span>','edit-presale',item,'accessory-card panel');
+  }).join('') + '</div>';
+}
+function presaleScreen() {
+  const items = presaleCards();
+  if (!items.length) return empty('cartridge','暂无可估价的实体卡带','收藏库里的实体卡带会自动显示在这里。');
+  const byPlatform = new Map();
+  let total = 0, priced = 0;
+  for (const item of items) {
+    if (!Number.isInteger(item.presalePrice)) continue;
+    const platform = item.presalePlatform || '平台未填';
+    byPlatform.set(platform,(byPlatform.get(platform) || 0) + item.presalePrice);
+    total += item.presalePrice;
+    priced++;
+  }
+  const metrics = [['预计售价合计',price(total)],['已估价',priced + ' 张'],['待估价',(items.length - priced) + ' 张']];
+  return '<section aria-label="预售统计"><div class="metrics presale-metrics">' + metrics.map(([label,amount]) =>
+    '<div><span>' + label + '</span><strong>' + amount + '</strong></div>').join('') + '</div>' +
+    '<p class="muted presale-note">合计按已填写的预售价计算，未扣运费和平台手续费。</p></section>' +
+    (byPlatform.size ? '<details class="panel accessory-extra"><summary>按出售平台查看</summary>' +
+      [...byPlatform].sort((a,b) => b[1] - a[1]).map(([platform,amount]) => row(platform,price(amount))).join('') + '</details>' : '') +
+    '<label class="searchbox">' + icon('search') + '<input id="presale-search" aria-label="搜索预售卡带" value="' +
+    e(presaleQuery) + '" placeholder="搜索游戏名、平台或条码"></label>' +
+    '<div id="presale-items">' + presaleList(items) + '</div>';
+}
 function flow() {
   const tabs = '<div class="segments">' + flowSections.map(([value,label]) => button(label,'flow-mode',
     mode === value ? 'active' : '', dataAttr('value',value) + ' aria-pressed="' + (mode === value) + '"')).join('') + '</div>';
@@ -1166,7 +1207,8 @@ function flow() {
       .sort((a,b) => String(b.saleDate || '').localeCompare(String(a.saleDate || '')));
     body = soldSummary(sold) + (sold.length ? grid(sold,state.preferences.soldLayout,true) :
       empty('box','暂无售出记录','可从卡带、主机或配件的详情页登记售出。'));
-  } else {
+  } else if (mode === 'presale') body = presaleScreen();
+  else {
     const borrowing = mode === 'in';
     const entries = loansFor(mode);
     const active = entries.filter(loan => !loan.returned).sort((a,b) => String(a.due).localeCompare(String(b.due)));
@@ -1281,7 +1323,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.25</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.26</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1388,10 +1430,17 @@ function modalContents() {
     }
     case 'sell':
       html = modalField('售出价','priceText',values.priceText,{inputmode:'decimal',placeholder:'可选',maximum:10}) +
+        modalField('出售平台','salePlatform',values.salePlatform,{placeholder:'例如 闲鱼、线下交易',maximum:80}) +
         modalField('运费','saleShipping',values.saleShipping,{inputmode:'decimal',placeholder:'我支付的金额（元），可选',maximum:10}) +
         feeFields('saleFeeRate',values.saleFeeRate,values.priceText) +
         modalField('售出日期','date',values.date,{type:'date'}) +
         button(values.editing ? '保存修改' : '确认登记售出','save-sell','primary full');
+      break;
+    case 'presale':
+      html = '<div class="form-panel">' + modalField('预售价','priceText',values.priceText,{inputmode:'decimal',placeholder:'人民币（元），可选',maximum:10}) +
+        modalField('出售平台','platform',values.platform,{placeholder:'例如 闲鱼、线下交易',maximum:80}) +
+        modalField('预售备注','note',values.note,{placeholder:'可填成色、配件或交易说明',maximum:500}) + '</div>' +
+        button('保存预售','save-presale','primary full') + (values.canSell ? button('登记售出','sell-presale','secondary full') : '');
       break;
     case 'series-detail': html = seriesDetail(values.series); break;
     case 'genre-detail': html = genreDetail(values.genre); break;
@@ -1581,12 +1630,16 @@ function confirmWishDeletion(wishId) {
   const wish = state.wishes.find(entry => entry.id === wishId);
   if (wish) showModal('delete-wish','删除心愿',{wish},modal);
 }
-function openSaleEditor(item) {
+function openSaleEditor(item, draft = null) {
   if (!item) return;
   const editing = item.status === 'sold';
+  if (!editing && (!isOwned(item) || outgoingLoan(item.id))) return notify('这张卡带当前无法登记售出');
   showModal('sell',editing ? '编辑售出' : '登记售出',{
-    itemId:item.id, editing, priceText:cashInput(item.salePrice), saleShipping:cashInput(item.saleShipping),
-    saleFeeRate:cashInput(editing ? item.saleFeeRate : defaultFeeRate), date:item.saleDate || today()});
+    itemId:item.id,editing,fromPresale:Boolean(draft),
+    priceText:draft ? draft.priceText : cashInput(editing ? item.salePrice : item.presalePrice),
+    salePlatform:draft ? draft.platform : (editing ? item.salePlatform : item.presalePlatform) || '',
+    saleShipping:cashInput(item.saleShipping),saleFeeRate:cashInput(editing ? item.saleFeeRate : defaultFeeRate),
+    date:item.saleDate || today()},draft ? modal : null);
 }
 function readSaleAmounts(values) {
   const salePrice = parsePrice(values.priceText);
@@ -2330,6 +2383,26 @@ app.addEventListener('click', event => {
         render();
       }
       break;
+    case 'edit-presale': {
+      const target = itemBy(itemId);
+      if (isPresaleCard(target)) showModal('presale','预售 · ' + target.name,{itemId:target.id,
+        priceText:cashInput(target.presalePrice),platform:target.presalePlatform || '',note:target.presaleNote || '',
+        canSell:!outgoingLoan(target.id)});
+      break;
+    }
+    case 'save-presale': {
+      const target = itemBy(values.itemId);
+      if (!isPresaleCard(target)) break;
+      const presalePrice = parsePrice(values.priceText);
+      if (Number.isNaN(presalePrice)) { notify('请输入有效的预售价，最多两位小数'); break; }
+      if (patchItem(target,{presalePrice,presalePlatform:values.platform.trim(),presaleNote:values.note.trim()})) {
+        modal = null;
+        render(true);
+        notify('预售已保存');
+      }
+      break;
+    }
+    case 'sell-presale': openSaleEditor(itemBy(values.itemId),values); break;
     case 'loan': loanModal(item); break;
     case 'borrow': editLoanModal(); break;
     case 'edit-borrow':
@@ -2444,7 +2517,10 @@ app.addEventListener('click', event => {
       const amounts = readSaleAmounts(values);
       if (!amounts) break;
       const target = itemBy(values.itemId);
-      if (target && patchItem(target,{status:'sold',...amounts,saleDate:values.date})) {
+      if (!target || (!values.editing && (!isOwned(target) || outgoingLoan(target.id)))) break;
+      const changes = {status:'sold',...amounts,saleDate:values.date,salePlatform:values.salePlatform.trim()};
+      if (values.fromPresale) changes.presaleNote = modal.previous.values.note.trim();
+      if (patchItem(target,changes)) {
         modal = null;
         render(true);
         notify(values.editing ? '售出记录已更新' : '已登记售出');
@@ -2454,7 +2530,7 @@ app.addEventListener('click', event => {
     case 'unsell': showModal('unsell','恢复到收藏库',{itemId:item.id}); break;
     case 'confirm-unsell': {
       const target = itemBy(values.itemId);
-      if (target?.status === 'sold' && patchItem(target,{status:'owned',salePrice:null,saleShipping:null,saleFeeRate:null,saleDate:''})) {
+      if (target?.status === 'sold' && patchItem(target,{status:'owned',salePrice:null,saleShipping:null,saleFeeRate:null,saleDate:'',salePlatform:''})) {
         modal = null;
         render(true);
         notify('已恢复到收藏库');
@@ -2472,6 +2548,9 @@ function updateInput(event) {
   } else if (input.id === 'accessory-search') {
     accessoryQuery = input.value.trim();
     document.querySelector('#accessory-items').innerHTML = accessoryList();
+  } else if (input.id === 'presale-search') {
+    presaleQuery = input.value.trim();
+    document.querySelector('#presale-items').innerHTML = presaleList(presaleCards());
   } else if (input.dataset.field && form) {
     const previous = coverTitle(form);
     form[input.dataset.field] = input.value;

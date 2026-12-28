@@ -84,7 +84,7 @@ function accessoryList() {
     return empty('accessory','还没有主机或配件','把主机、手柄和买过的配件记在这里。',
       button('添加第一件','add-accessory','primary'));
   }
-  return '<div class="accessory-list">' + visible.map(({item,inventory}) => {
+  return '<div class="accessory-list card-grid columns-' + state.preferences.accessoryLayout + '">' + visible.map(({item,inventory}) => {
     const label = [item.compatibility,item.model,item.spec].filter(Boolean).join(' · ');
     const counts = ['在手 ' + inventory.available + ' / ' + item.quantity + ' 件',
       inventory.borrowed && '借出 ' + inventory.borrowed,inventory.sold && '已售 ' + inventory.sold].filter(Boolean).join(' · ');
@@ -112,7 +112,7 @@ function accessoriesScreen() {
       button(label,'accessory-category','chip' + (value === accessoryCategory ? ' active' : ''),
         dataAttr('value',value) + ' aria-pressed="' + (value === accessoryCategory) + '"')).join('') + '</div>' +
     '<div id="accessory-items">' + accessoryList() + '</div></div></main>' +
-    button(icon('plus',29),'add-accessory','fab','aria-label="添加配件"') + navigation();
+    navigation(button(icon('plus',29),'add-accessory','fab','aria-label="添加配件"') + layoutSwitch('accessoryLayout'));
 }
 
 function openAccessoryEditor(item) {
