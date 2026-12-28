@@ -199,7 +199,9 @@ function profitTone(amount) {
   return amount > 0 ? 'gain' : amount < 0 ? 'loss' : '';
 }
 function saleBalance(item) {
-  const balance = saleProfit(item);
+  return balanceLabel(saleProfit(item));
+}
+function balanceLabel(balance) {
   if (balance === null) return {label:'待补价格',tone:''};
   if (balance === 0) return {label:'持平',tone:''};
   const amount = price(Math.abs(balance)).slice(1) + ' 元';
@@ -1161,6 +1163,9 @@ function soldSummary(items) {
 }
 function isPresaleCard(item) { return isOwned(item) && collectionType(item) === 'physical'; }
 function presaleCards() { return state.items.filter(isPresaleCard).sort(recentPurchase); }
+function presaleProfit(item) {
+  return Number.isInteger(item.price) && Number.isInteger(item.presalePrice) ? item.presalePrice - item.price : null;
+}
 function presaleList(items) {
   const search = lower(gameTitle(presaleQuery));
   const visible = items.filter(item => !search || [item.name,item.presalePlatform,item.barcode]
@@ -1170,8 +1175,12 @@ function presaleList(items) {
   return '<div class="presale-list">' + visible.map(item => {
     const version = [platforms[platformOf(item)],item.region && item.region + '版',item.condition,
       lent.has(item.id) && '借出中'].filter(Boolean).join(' · ');
+    const profit = presaleProfit(item);
+    const balance = balanceLabel(profit);
     return itemAction(art(item,'loan-art') + '<span class="accessory-copy"><strong>' + e(item.name) + '</strong><small>' +
-      e(version) + '</small><small>' + e(item.presalePlatform || '平台未填') + '</small></span>' +
+      e(version) + '</small><small>' + e(item.presalePlatform || '平台未填') + '</small>' +
+      '<small>购入价 ' + price(item.price) + '</small>' +
+      (profit === null ? '' : '<small class="sale-profit ' + balance.tone + '">预计' + e(balance.label) + '</small>') + '</span>' +
       '<span class="accessory-value"><strong>' + (Number.isInteger(item.presalePrice) ? price(item.presalePrice) : '待估价') +
       '</strong>' + icon('right',15) + '</span>','edit-presale',item,'accessory-card panel');
   }).join('') + '</div>';
@@ -1180,18 +1189,30 @@ function presaleScreen() {
   const items = presaleCards();
   if (!items.length) return empty('cartridge','暂无可估价的实体卡带','收藏库里的实体卡带会自动显示在这里。');
   const byPlatform = new Map();
-  let total = 0, priced = 0;
+  let total = 0, priced = 0, compared = 0, gain = 0, loss = 0;
   for (const item of items) {
     if (!Number.isInteger(item.presalePrice)) continue;
     const platform = item.presalePlatform || '平台未填';
     byPlatform.set(platform,(byPlatform.get(platform) || 0) + item.presalePrice);
     total += item.presalePrice;
     priced++;
+    const profit = presaleProfit(item);
+    if (profit !== null) {
+      compared++;
+      if (profit > 0) gain += profit;
+      else loss += profit;
+    }
   }
   const metrics = [['预计售价合计',price(total)],['已估价',priced + ' 张'],['待估价',(items.length - priced) + ' 张']];
+  const profitMetrics = [['预计赚取',gain],['预计亏损',loss],['预计总盈亏',gain + loss]];
+  const missingCost = priced - compared;
   return '<section aria-label="预售统计"><div class="metrics presale-metrics">' + metrics.map(([label,amount]) =>
     '<div><span>' + label + '</span><strong>' + amount + '</strong></div>').join('') + '</div>' +
-    '<p class="muted presale-note">合计按已填写的预售价计算，未扣运费和平台手续费。</p></section>' +
+    '<div class="metrics sold-metrics presale-profit-metrics" role="group" aria-label="预计盈亏">' + profitMetrics.map(([label,amount]) =>
+      '<div><span>' + label + '</span><strong class="' + profitTone(amount) + '">' +
+      (compared ? (amount < 0 ? '−' + price(-amount) : price(amount)) : '—') + '</strong></div>').join('') + '</div>' +
+    '<p class="muted presale-note">预计盈亏按预售价减购入价计算，未扣运费和平台手续费。' +
+    (missingCost ? ' ' + missingCost + ' 张已估价卡带缺少购入价。' : '') + '</p></section>' +
     (byPlatform.size ? '<details class="panel accessory-extra"><summary>按出售平台查看</summary>' +
       [...byPlatform].sort((a,b) => b[1] - a[1]).map(([platform,amount]) => row(platform,price(amount))).join('') + '</details>' : '') +
     '<label class="searchbox">' + icon('search') + '<input id="presale-search" aria-label="搜索预售卡带" value="' +
@@ -1323,7 +1344,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.26</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.27</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1437,7 +1458,8 @@ function modalContents() {
         button(values.editing ? '保存修改' : '确认登记售出','save-sell','primary full');
       break;
     case 'presale':
-      html = '<div class="form-panel">' + modalField('预售价','priceText',values.priceText,{inputmode:'decimal',placeholder:'人民币（元），可选',maximum:10}) +
+      html = '<div class="form-panel">' + row('购入价',price(itemBy(values.itemId)?.price)) +
+        modalField('预售价','priceText',values.priceText,{inputmode:'decimal',placeholder:'人民币（元），可选',maximum:10}) +
         modalField('出售平台','platform',values.platform,{placeholder:'例如 闲鱼、线下交易',maximum:80}) +
         modalField('预售备注','note',values.note,{placeholder:'可填成色、配件或交易说明',maximum:500}) + '</div>' +
         button('保存预售','save-presale','primary full') + (values.canSell ? button('登记售出','sell-presale','secondary full') : '');

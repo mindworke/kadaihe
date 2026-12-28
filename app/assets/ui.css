@@ -389,6 +389,7 @@ h2 { font-size: 17px; font-weight: 740; }
 .accessory-list.columns-3 .accessory-card { padding: 6px; font-size: 13px; }
 .accessory-list.columns-3 .accessory-copy small { font-size: 11px; }
 .presale-list { display: grid; gap: 8px; }
+.presale-profit-metrics { margin-top: 8px; }
 .presale-note { margin: 7px 3px 0; }
 .presale-list .art.loan-art { width: 54px; height: 66px; }
 .presale-list .accessory-value { max-width: 34%; overflow-wrap: anywhere; }

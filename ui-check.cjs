@@ -936,10 +936,15 @@ const server = http.createServer(async (request, response) => {
     await prefChoice('flow-mode','presale');
     const presaleButton = target => prefsPage.locator('[data-action="edit-presale"]').filter({hasText:target});
     const presaleAmounts = () => prefsPage.locator('.presale-metrics strong').allTextContents();
+    const presaleProfitAmounts = () => prefsPage.locator('.presale-profit-metrics strong').allTextContents();
     assert.equal(await prefsPage.locator('[data-action="edit-presale"]').count(),2);
     assert.equal(await presaleButton('星野邮局').count(),0);
     assert.deepEqual(await presaleAmounts(),['¥0','0 张','2 张']);
+    assert.deepEqual(await presaleProfitAmounts(),['—','—','—']);
+    assert.match(await presaleButton('山间列车').innerText(),/购入价 ¥300/);
+    assert.match(await presaleButton('雾岛物语').innerText(),/购入价 —/);
     await presaleButton('山间列车').click();
+    assert.match(await prefsPage.locator('.sheet').innerText(),/购入价\s*¥300/);
     await accessoryField('priceText').fill('120.567');
     await prefAction('save-presale');
     assert.match(await prefsPage.locator('#toast').innerText(),/有效的预售价/);
@@ -952,10 +957,12 @@ const server = http.createServer(async (request, response) => {
     await accessoryField('platform').fill('线下交易');
     await prefAction('save-presale');
     assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
+    assert.deepEqual(await presaleProfitAmounts(),['¥0','−¥179.50','−¥179.50']);
+    assert.match(await prefsPage.locator('.presale-note').textContent(),/1 张已估价卡带缺少购入价/);
+    assert.match(await presaleButton('山间列车').innerText(),/预计亏 179\.50 元/);
     await prefsPage.getByText('按出售平台查看',{exact:true}).click();
     assert.match(await prefsPage.locator('.flow-content details').innerText(),/闲鱼\s*¥120\.50.*线下交易\s*¥80/s);
     await prefsPage.locator('#toast.visible').waitFor({state:'hidden'});
-    await prefsPage.screenshot({path:'build/ui-presale.png'});
     await prefsPage.locator('#presale-search').fill('闲鱼');
     assert.equal(await prefsPage.locator('[data-action="edit-presale"]').count(),1);
     assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
@@ -979,6 +986,17 @@ const server = http.createServer(async (request, response) => {
     await prefAction('save-sell');
     assert.equal(await presaleButton('山间列车').count(),0);
     assert.deepEqual(await presaleAmounts(),['¥80','1 张','0 张']);
+    assert.deepEqual(await presaleProfitAmounts(),['—','—','—']);
+    await prefsPage.evaluate(() => {
+      patchItem(itemBy('no-price'),{price:5000});
+      patchItem(itemBy('expensive'),{status:'owned'});
+      render();
+    });
+    assert.deepEqual(await presaleProfitAmounts(),['¥30','−¥179.50','−¥149.50']);
+    assert.match(await presaleButton('雾岛物语').innerText(),/购入价 ¥50.*预计赚 30 元/s);
+    await prefsPage.locator('#toast.visible').waitFor({state:'hidden'});
+    await prefsPage.screenshot({path:'build/ui-presale-profit.png'});
+    await prefsPage.evaluate(() => { patchItem(itemBy('expensive'),{status:'sold'}); render(); });
     await prefChoice('flow-mode','sold');
     await prefAction('detail','[data-id="expensive"]');
     assert.match(await prefsPage.locator('.detail-content').innerText(),/出售平台\s*闲鱼/);
