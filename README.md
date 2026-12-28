@@ -1,6 +1,6 @@
 # 卡带盒 Kadaihe
 
-卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.27 完整源码。
+卡带盒是一款面向 Nintendo Switch 和 Switch 2 收藏者的安卓工具。用它记录实体卡带、数字版游戏、主机和配件，管理心愿和借还，并核算售出盈亏。本分支包含 2.6.28 完整源码。
 
 ## 界面预览
 
@@ -16,7 +16,7 @@
 
 - **心愿单和流转**支持目标价、购入或借入转换、借还提醒、运费与租金。可以提前登记借入计划。新登记的借出和售出默认按 0.6% 计算平台服务费，也可修改费率。
 
-- **预售**列出收藏库中的实体卡带，可填写预售价、出售平台和备注。可对照购入价查看预计盈亏，成交时可登记售出。
+- **预售**列出收藏库中的实体卡带，可填写预售价、预计运费、出售平台和备注。预计盈亏已扣除购入价和预计运费，成交时可登记售出。
 
 - **视图切换**可在卡带柜、主机和配件仓、心愿单和已售的左下角选择单栏、双列或三列。各页面分别记住选择。
 
@@ -64,7 +64,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 bash build.sh
 ```
 
-脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.27-debug.apk`。覆盖安装需要使用原 APK 的包名和签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。覆盖从 2.6.17 开始发布的 `cn.kadai.box.preview` 安装包时，设置 `KADAIBOX_APPLICATION_ID=cn.kadai.box.preview` 并使用该安装包的原签名密钥。
+脚本从 Maven Central 下载固定版本的 ECJ 和 ZXing 并核验 SHA-256，默认生成 `build/Kadaihe-2.6.28-debug.apk`。覆盖安装需要使用原 APK 的包名和签名。发布构建使用本地的 `KADAIBOX_KEYSTORE`、`KADAIBOX_KEY_ALIAS`、`KADAIBOX_KEYSTORE_PASSWORD` 和可选的 `KADAIBOX_KEY_PASSWORD` 环境变量。覆盖从 2.6.17 开始发布的 `cn.kadai.box.preview` 安装包时，设置 `KADAIBOX_APPLICATION_ID=cn.kadai.box.preview` 并使用该安装包的原签名密钥。
 
 使用 Node.js 20 或以上运行界面回归测试。
 

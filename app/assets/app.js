@@ -1164,7 +1164,8 @@ function soldSummary(items) {
 function isPresaleCard(item) { return isOwned(item) && collectionType(item) === 'physical'; }
 function presaleCards() { return state.items.filter(isPresaleCard).sort(recentPurchase); }
 function presaleProfit(item) {
-  return Number.isInteger(item.price) && Number.isInteger(item.presalePrice) ? item.presalePrice - item.price : null;
+  if (!Number.isInteger(item.price) || !Number.isInteger(item.presalePrice)) return null;
+  return item.presalePrice - item.price - (item.presaleShipping ?? 0);
 }
 function presaleList(items) {
   const search = lower(gameTitle(presaleQuery));
@@ -1180,6 +1181,7 @@ function presaleList(items) {
     return itemAction(art(item,'loan-art') + '<span class="accessory-copy"><strong>' + e(item.name) + '</strong><small>' +
       e(version) + '</small><small>' + e(item.presalePlatform || '平台未填') + '</small>' +
       '<small>购入价 ' + price(item.price) + '</small>' +
+      (Number.isInteger(item.presaleShipping) ? '<small>预计运费 ' + price(item.presaleShipping) + '</small>' : '') +
       (profit === null ? '' : '<small class="sale-profit ' + balance.tone + '">预计' + e(balance.label) + '</small>') + '</span>' +
       '<span class="accessory-value"><strong>' + (Number.isInteger(item.presalePrice) ? price(item.presalePrice) : '待估价') +
       '</strong>' + icon('right',15) + '</span>','edit-presale',item,'accessory-card panel');
@@ -1211,7 +1213,7 @@ function presaleScreen() {
     '<div class="metrics sold-metrics presale-profit-metrics" role="group" aria-label="预计盈亏">' + profitMetrics.map(([label,amount]) =>
       '<div><span>' + label + '</span><strong class="' + profitTone(amount) + '">' +
       (compared ? (amount < 0 ? '−' + price(-amount) : price(amount)) : '—') + '</strong></div>').join('') + '</div>' +
-    '<p class="muted presale-note">预计盈亏按预售价减购入价计算，未扣运费和平台手续费。' +
+    '<p class="muted presale-note">预计盈亏按预售价减购入价和运费计算，运费未填按 0 元计，平台服务费尚未计入。' +
     (missingCost ? ' ' + missingCost + ' 张已估价卡带缺少购入价。' : '') + '</p></section>' +
     (byPlatform.size ? '<details class="panel accessory-extra"><summary>按出售平台查看</summary>' +
       [...byPlatform].sort((a,b) => b[1] - a[1]).map(([platform,amount]) => row(platform,price(amount))).join('') + '</details>' : '') +
@@ -1344,7 +1346,7 @@ function modalContents() {
         button('<span>从 CSV 批量导入</span>' + icon('right',18),'import-csv','field action-row') +
         button('<span>' + (liveState ? '退出示例' : '查看示例') + '</span>' + icon('right',18),
           liveState ? 'demo-off' : 'demo','field action-row') +
-        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.27</p>';
+        '<p class="muted inset">备份含卡带、配件、心愿单、流转记录和照片 · 版本 2.6.28</p>';
       break;
     case 'export-format':
       html = button('<span>ZIP 备份（含照片）</span>' + icon('right',18),'export-zip','field action-row') +
@@ -1460,6 +1462,7 @@ function modalContents() {
     case 'presale':
       html = '<div class="form-panel">' + row('购入价',price(itemBy(values.itemId)?.price)) +
         modalField('预售价','priceText',values.priceText,{inputmode:'decimal',placeholder:'人民币（元），可选',maximum:10}) +
+        modalField('预计运费','shippingText',values.shippingText,{inputmode:'decimal',placeholder:'我支付的金额（元），可选',maximum:10}) +
         modalField('出售平台','platform',values.platform,{placeholder:'例如 闲鱼、线下交易',maximum:80}) +
         modalField('预售备注','note',values.note,{placeholder:'可填成色、配件或交易说明',maximum:500}) + '</div>' +
         button('保存预售','save-presale','primary full') + (values.canSell ? button('登记售出','sell-presale','secondary full') : '');
@@ -1660,7 +1663,8 @@ function openSaleEditor(item, draft = null) {
     itemId:item.id,editing,fromPresale:Boolean(draft),
     priceText:draft ? draft.priceText : cashInput(editing ? item.salePrice : item.presalePrice),
     salePlatform:draft ? draft.platform : (editing ? item.salePlatform : item.presalePlatform) || '',
-    saleShipping:cashInput(item.saleShipping),saleFeeRate:cashInput(editing ? item.saleFeeRate : defaultFeeRate),
+    saleShipping:draft ? draft.shippingText : cashInput(editing ? item.saleShipping : item.presaleShipping),
+    saleFeeRate:cashInput(editing ? item.saleFeeRate : defaultFeeRate),
     date:item.saleDate || today()},draft ? modal : null);
 }
 function readSaleAmounts(values) {
@@ -2408,7 +2412,8 @@ app.addEventListener('click', event => {
     case 'edit-presale': {
       const target = itemBy(itemId);
       if (isPresaleCard(target)) showModal('presale','预售 · ' + target.name,{itemId:target.id,
-        priceText:cashInput(target.presalePrice),platform:target.presalePlatform || '',note:target.presaleNote || '',
+        priceText:cashInput(target.presalePrice),shippingText:cashInput(target.presaleShipping),
+        platform:target.presalePlatform || '',note:target.presaleNote || '',
         canSell:!outgoingLoan(target.id)});
       break;
     }
@@ -2417,7 +2422,9 @@ app.addEventListener('click', event => {
       if (!isPresaleCard(target)) break;
       const presalePrice = parsePrice(values.priceText);
       if (Number.isNaN(presalePrice)) { notify('请输入有效的预售价，最多两位小数'); break; }
-      if (patchItem(target,{presalePrice,presalePlatform:values.platform.trim(),presaleNote:values.note.trim()})) {
+      const presaleShipping = parsePrice(values.shippingText);
+      if (Number.isNaN(presaleShipping)) { notify('请输入有效的预计运费，最多两位小数'); break; }
+      if (patchItem(target,{presalePrice,presaleShipping,presalePlatform:values.platform.trim(),presaleNote:values.note.trim()})) {
         modal = null;
         render(true);
         notify('预售已保存');

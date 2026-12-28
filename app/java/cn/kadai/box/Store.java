@@ -94,6 +94,7 @@ final class Store {
                 }
                 if (key.equals("items")) {
                     if (!entry.isNull("presalePrice")) boundedInteger(entry, "presalePrice", 0, 999999999);
+                    if (!entry.isNull("presaleShipping")) boundedInteger(entry, "presaleShipping", 0, 999999999);
                     checkOptionalText(entry, "presalePlatform", 80);
                     checkOptionalText(entry, "presaleNote", 500);
                     checkOptionalText(entry, "salePlatform", 80);

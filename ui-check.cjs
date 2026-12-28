@@ -479,7 +479,7 @@ const server = http.createServer(async (request, response) => {
         rounded:saleServiceFee({salePrice:84,saleFeeRate:parseSaleFeeRate('０．６％')})};
     });
     assert.match(roundTrip.csv,/"平台服务费率（%）","平台服务费（元）"/);
-    assert.match(roundTrip.csv,/"0.6","0.6",(?:"",){5}""\r\n/);
+    assert.match(roundTrip.csv,/"0.6","0.6",(?:"",){6}""\r\n/);
     assert.equal(roundTrip.rate,60);
     assert.equal(roundTrip.net,9440);
     assert.equal(roundTrip.rounded,1);
@@ -949,6 +949,10 @@ const server = http.createServer(async (request, response) => {
     await prefAction('save-presale');
     assert.match(await prefsPage.locator('#toast').innerText(),/有效的预售价/);
     await accessoryField('priceText').fill('120.50');
+    await accessoryField('shippingText').fill('-1');
+    await prefAction('save-presale');
+    assert.match(await prefsPage.locator('#toast').innerText(),/有效的预计运费/);
+    await accessoryField('shippingText').fill('12.25');
     await accessoryField('platform').fill('闲鱼');
     await accessoryField('note').fill('带盒');
     await prefAction('save-presale');
@@ -957,9 +961,9 @@ const server = http.createServer(async (request, response) => {
     await accessoryField('platform').fill('线下交易');
     await prefAction('save-presale');
     assert.deepEqual(await presaleAmounts(),['¥200.50','2 张','0 张']);
-    assert.deepEqual(await presaleProfitAmounts(),['¥0','−¥179.50','−¥179.50']);
+    assert.deepEqual(await presaleProfitAmounts(),['¥0','−¥191.75','−¥191.75']);
     assert.match(await prefsPage.locator('.presale-note').textContent(),/1 张已估价卡带缺少购入价/);
-    assert.match(await presaleButton('山间列车').innerText(),/预计亏 179\.50 元/);
+    assert.match(await presaleButton('山间列车').innerText(),/预计运费 ¥12\.25.*预计亏 191\.75 元/s);
     await prefsPage.getByText('按出售平台查看',{exact:true}).click();
     assert.match(await prefsPage.locator('.flow-content details').innerText(),/闲鱼\s*¥120\.50.*线下交易\s*¥80/s);
     await prefsPage.locator('#toast.visible').waitFor({state:'hidden'});
@@ -973,16 +977,19 @@ const server = http.createServer(async (request, response) => {
       const current = state;
       const exported = parseCollectionCsv(makeCollectionCsv(current)).cards.find(item => item.name === '山间列车');
       const restored = shape(JSON.parse(JSON.stringify(current))).items.find(item => item.id === 'expensive');
-      return [exported,restored].map(item => [item.presalePrice,item.presalePlatform,item.presaleNote]);
+      return [exported,restored].map(item => [item.presalePrice,item.presaleShipping,item.presalePlatform,item.presaleNote]);
     });
-    assert.deepEqual(presaleBackup,[[12050,'闲鱼','带盒'],[12050,'闲鱼','带盒']]);
+    assert.deepEqual(presaleBackup,[[12050,1225,'闲鱼','带盒'],[12050,1225,'闲鱼','带盒']]);
     await prefTab('stats');
     assert.equal(await prefsPage.locator('.stat-total strong').innerText(),'¥400');
     await prefTab('flow');
     await presaleButton('山间列车').click();
+    assert.equal(await accessoryField('shippingText').inputValue(),'12.25');
     await prefAction('sell-presale');
     assert.equal(await accessoryField('priceText').inputValue(),'120.5');
     assert.equal(await accessoryField('salePlatform').inputValue(),'闲鱼');
+    assert.equal(await accessoryField('saleShipping').inputValue(),'12.25');
+    await accessoryField('saleShipping').fill('10');
     await prefAction('save-sell');
     assert.equal(await presaleButton('山间列车').count(),0);
     assert.deepEqual(await presaleAmounts(),['¥80','1 张','0 张']);
@@ -992,14 +999,19 @@ const server = http.createServer(async (request, response) => {
       patchItem(itemBy('expensive'),{status:'owned'});
       render();
     });
-    assert.deepEqual(await presaleProfitAmounts(),['¥30','−¥179.50','−¥149.50']);
-    assert.match(await presaleButton('雾岛物语').innerText(),/购入价 ¥50.*预计赚 30 元/s);
+    assert.deepEqual(await presaleProfitAmounts(),['¥30','−¥191.75','−¥161.75']);
+    await presaleButton('雾岛物语').click();
+    await accessoryField('shippingText').fill('7.25');
+    await prefAction('save-presale');
+    assert.deepEqual(await presaleProfitAmounts(),['¥22.75','−¥191.75','−¥169']);
+    assert.match(await presaleButton('雾岛物语').innerText(),/购入价 ¥50.*预计运费 ¥7\.25.*预计赚 22\.75 元/s);
     await prefsPage.locator('#toast.visible').waitFor({state:'hidden'});
     await prefsPage.screenshot({path:'build/ui-presale-profit.png'});
     await prefsPage.evaluate(() => { patchItem(itemBy('expensive'),{status:'sold'}); render(); });
     await prefChoice('flow-mode','sold');
     await prefAction('detail','[data-id="expensive"]');
     assert.match(await prefsPage.locator('.detail-content').innerText(),/出售平台\s*闲鱼/);
+    assert.match(await prefsPage.locator('.detail-content').innerText(),/售出运费\s*¥10/);
 
     const titlePage = await browser.newPage({viewport:{width:320,height:750},isMobile:true,hasTouch:true});
     const longTitles = ['塞尔达传说 王国之泪 Nintendo Switch 2 Edition 收藏版',
